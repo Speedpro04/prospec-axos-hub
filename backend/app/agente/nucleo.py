@@ -1,0 +1,163 @@
+"""Loop do agente com o Claude Haiku 5.5 (AGENT.md, seções 1 e 5).
+
+Regras do modelo seguidas aqui:
+- `claude-haiku-5-5`, effort explícito em `output_config` (o padrão do modelo é medium);
+- sem temperature/top_p/top_k, sem prefill e sem tool_choice forçado (dão 400);
+- thinking adaptativo é o padrão: o parâmetro não é enviado;
+- dentro do loop de ferramentas, `response.content` volta inteiro (com os blocos de thinking);
+- `stop_reason == "refusal"` ou `max_tokens`: não envia nada e passa para humano.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from anthropic import AsyncAnthropic
+
+from app.agente import ferramentas
+from app.agente.custo import custo_usd, uso_de
+from app.agente.prompt import bloco_fixo, bloco_variavel, instrucao_abertura
+
+log = logging.getLogger(__name__)
+
+MAX_TOKENS = 1024
+
+_ABERTURA_HISTORICO = "(Conversa iniciada pela Axos. A primeira mensagem abaixo foi enviada por você.)"
+
+
+@dataclass
+class Resultado:
+    texto: str | None                     # o que enviar ao contato (None = não enviar nada)
+    acoes: list[dict] = field(default_factory=list)
+    humano: bool = False
+    encerrado: bool = False
+    motivo_parada: str | None = None      # refusal, max_tokens, limite_voltas, erro_ferramenta
+    uso: dict = field(default_factory=dict)
+    custo_usd: float = 0.0
+
+
+def _system(campanha: dict, lead: dict, momento: datetime) -> list[dict]:
+    return [
+        {"type": "text", "text": bloco_fixo(campanha), "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": bloco_variavel(lead, momento)},
+    ]
+
+
+def montar_mensagens(historico: list[dict]) -> list[dict]:
+    """Converte o histórico do banco em mensagens user/assistant alternadas.
+
+    Mensagens do lead viram `user`; da IA e do Marcos viram `assistant`.
+    Mensagens seguidas do mesmo lado são juntadas. A lista sempre começa com `user`.
+    """
+    mensagens: list[dict] = []
+    for m in historico:
+        papel = "user" if m["direcao"] == "entrada" else "assistant"
+        texto = m["texto"]
+        if m.get("autor") == "humano":
+            texto = f"[Marcos escreveu] {texto}"
+        if mensagens and mensagens[-1]["role"] == papel:
+            mensagens[-1]["content"] += "\n" + texto
+        else:
+            mensagens.append({"role": papel, "content": texto})
+    if mensagens and mensagens[0]["role"] == "assistant":
+        mensagens.insert(0, {"role": "user", "content": _ABERTURA_HISTORICO})
+    return mensagens
+
+
+_MARKDOWN = re.compile(r"(\*\*|__|\*|`)")
+
+
+def limpar_texto(texto: str) -> str:
+    """O WhatsApp não renderiza markdown: tira asteriscos e marcadores de lista."""
+    linhas = [re.sub(r"^\s*[-•]\s+", "", l) for l in texto.strip().splitlines()]
+    return _MARKDOWN.sub("", "\n".join(l for l in linhas if l.strip())).strip()
+
+
+def _texto_final(resposta) -> str:
+    return "".join(b.text for b in resposta.content if b.type == "text")
+
+
+def _somar(total: dict, parcial: dict) -> None:
+    for k, v in parcial.items():
+        total[k] = total.get(k, 0) + v
+
+
+class Agente:
+    def __init__(self, cliente: AsyncAnthropic, modelo: str, effort: str, max_voltas: int) -> None:
+        self._cliente = cliente
+        self._modelo = modelo
+        self._effort = effort
+        self._max_voltas = max_voltas
+
+    async def _chamar(self, system, mensagens, com_ferramentas: bool):
+        argumentos = {
+            "model": self._modelo,
+            "max_tokens": MAX_TOKENS,
+            "system": system,
+            "messages": mensagens,
+            "output_config": {"effort": self._effort},
+        }
+        if com_ferramentas:
+            argumentos["tools"] = ferramentas.FERRAMENTAS
+        return await self._cliente.messages.create(**argumentos)
+
+    async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
+        system = _system(ctx.campanha, ctx.lead, momento)
+        mensagens = montar_mensagens(historico)
+        uso_total: dict = {}
+        custo = 0.0
+        voltas = 0
+
+        while True:
+            resposta = await self._chamar(system, mensagens, com_ferramentas=True)
+            parcial = uso_de(resposta.usage)
+            _somar(uso_total, parcial)
+            custo += custo_usd(parcial)
+
+            if resposta.stop_reason in ("refusal", "max_tokens"):
+                log.warning("Agente parou com stop_reason=%s", resposta.stop_reason)
+                return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
+                                 motivo_parada=resposta.stop_reason, uso=uso_total, custo_usd=custo)
+
+            if resposta.stop_reason != "tool_use":
+                texto = limpar_texto(_texto_final(resposta))
+                return Resultado(texto or None, ctx.acoes, humano=ctx.humano, encerrado=ctx.encerrado,
+                                 uso=uso_total, custo_usd=custo)
+
+            voltas += 1
+            if voltas > self._max_voltas:
+                return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
+                                 motivo_parada="limite_voltas", uso=uso_total, custo_usd=custo)
+
+            mensagens.append({"role": "assistant", "content": resposta.content})
+            resultados = []
+            for bloco in resposta.content:
+                if bloco.type != "tool_use":
+                    continue
+                try:
+                    saida = await ferramentas.executar(bloco.name, dict(bloco.input), ctx)
+                    resultados.append({"type": "tool_result", "tool_use_id": bloco.id, "content": saida})
+                except ferramentas.EntradaInvalida as erro:
+                    resultados.append({"type": "tool_result", "tool_use_id": bloco.id,
+                                       "content": f"Erro: {erro}. Corrija e tente de novo.", "is_error": True})
+            mensagens.append({"role": "user", "content": resultados})
+
+    async def primeira_mensagem(self, campanha: dict, lead: dict, momento: datetime, tipo: str = "abertura",
+                                historico: list[dict] | None = None) -> Resultado:
+        """Gera a abertura ou um follow-up (sem ferramentas)."""
+        system = _system(campanha, lead, momento)
+        mensagens = montar_mensagens(historico or [])
+        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo)}"
+        if mensagens and mensagens[-1]["role"] == "user":
+            mensagens[-1]["content"] += "\n" + pedido
+        else:
+            mensagens.append({"role": "user", "content": pedido})
+        resposta = await self._chamar(system, mensagens, com_ferramentas=False)
+        uso = uso_de(resposta.usage)
+        if resposta.stop_reason in ("refusal", "max_tokens"):
+            return Resultado(None, motivo_parada=resposta.stop_reason, uso=uso, custo_usd=custo_usd(uso))
+        texto = limpar_texto(_texto_final(resposta))
+        return Resultado(texto or None, uso=uso, custo_usd=custo_usd(uso))

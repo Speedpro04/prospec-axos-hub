@@ -1,0 +1,98 @@
+"""Cliente da Evolution API (v2)."""
+
+from __future__ import annotations
+
+import httpx
+
+from app.telefone import normalizar, para_evolution
+from app.whatsapp.base import MensagemRecebida
+
+
+class Evolution:
+    def __init__(self, url_base: str, api_key: str, timeout: float = 20.0) -> None:
+        if not url_base or not api_key:
+            raise RuntimeError("EVOLUTION_URL e EVOLUTION_API_KEY precisam estar no ambiente.")
+        self._http = httpx.AsyncClient(base_url=url_base.rstrip("/"), headers={"apikey": api_key}, timeout=timeout)
+
+    async def enviar_texto(self, instancia: str, telefone: str, texto: str, digitando_ms: int = 0) -> str | None:
+        # `delay` faz a Evolution mostrar "digitando..." antes de enviar.
+        corpo = {"number": para_evolution(telefone), "text": texto, "delay": max(0, digitando_ms)}
+        r = await self._http.post(f"/message/sendText/{instancia}", json=corpo)
+        r.raise_for_status()
+        return (r.json().get("key") or {}).get("id")
+
+    async def estado_conexao(self, instancia: str) -> str:
+        """Estado da instância na Evolution: "open", "connecting" ou "close"."""
+        r = await self._http.get(f"/instance/connectionState/{instancia}")
+        r.raise_for_status()
+        return str((r.json().get("instance") or {}).get("state") or "")
+
+    async def dados_instancia(self, instancia: str) -> dict:
+        """Número e nome do perfil ligados à instância (para a tela de Configurações)."""
+        r = await self._http.get("/instance/fetchInstances", params={"instanceName": instancia})
+        r.raise_for_status()
+        dados = r.json()
+        item = (dados[0] if dados else {}) if isinstance(dados, list) else dados if isinstance(dados, dict) else {}
+        item = item.get("instance") or item  # a v1 embrulha em "instance"
+        dono = item.get("ownerJid") or item.get("owner") or item.get("number") or ""
+        return {"numero": normalizar(str(dono)) if dono else None, "perfil": item.get("profileName") or None}
+
+    async def conectar(self, instancia: str) -> dict:
+        """Pede um QR code novo para reconectar o número. Já conectada, a Evolution devolve o estado."""
+        r = await self._http.get(f"/instance/connect/{instancia}")
+        r.raise_for_status()
+        dados = r.json()
+        return {
+            "qr": dados.get("base64") or None,  # imagem em data URL
+            "codigo": dados.get("pairingCode") or None,
+            "estado": (dados.get("instance") or {}).get("state") or None,
+        }
+
+    async def fechar(self) -> None:
+        await self._http.aclose()
+
+
+def _texto(mensagem: dict) -> str | None:
+    if not mensagem:
+        return None
+    if mensagem.get("conversation"):
+        return mensagem["conversation"]
+    estendida = mensagem.get("extendedTextMessage") or {}
+    if estendida.get("text"):
+        return estendida["text"]
+    for tipo in ("imageMessage", "videoMessage", "documentMessage"):
+        legenda = (mensagem.get(tipo) or {}).get("caption")
+        if legenda:
+            return legenda
+    if "audioMessage" in mensagem:
+        return "[o contato enviou um áudio]"
+    for tipo, rotulo in (("imageMessage", "imagem"), ("videoMessage", "vídeo"),
+                         ("documentMessage", "documento"), ("stickerMessage", "figurinha")):
+        if tipo in mensagem:
+            return f"[o contato enviou um(a) {rotulo}]"
+    return None
+
+
+def interpretar_webhook(payload: dict) -> list[MensagemRecebida]:
+    """Converte o webhook `messages.upsert` em mensagens. Ignora grupos, status e eventos sem texto."""
+    evento = str(payload.get("event", "")).lower().replace("_", ".")
+    if evento != "messages.upsert":
+        return []
+    dados = payload.get("data")
+    itens = dados if isinstance(dados, list) else [dados] if dados else []
+    saida = []
+    for item in itens:
+        chave = item.get("key") or {}
+        jid = chave.get("remoteJid") or ""
+        if not jid.endswith("@s.whatsapp.net"):  # grupos (@g.us), status, newsletters
+            continue
+        telefone = normalizar(jid)
+        texto = _texto(item.get("message") or {})
+        if not telefone or not texto or not chave.get("id"):
+            continue
+        saida.append(MensagemRecebida(
+            telefone=telefone, texto=texto.strip(), evolution_id=chave["id"],
+            de_mim=bool(chave.get("fromMe")), instancia=str(payload.get("instance", "")),
+            nome_contato=item.get("pushName"),
+        ))
+    return saida

@@ -1,0 +1,365 @@
+"""API do Prospector Axos.
+
+Rotas:
+- GET  /saude                         verificação do EasyPanel
+- POST /webhook/evolution/{token}     mensagens da Evolution API
+- POST /simular                       conversa de teste com o agente, sem WhatsApp e sem gravar nada
+- GET  /api/verificacoes              checagens do sistema e dos números (painel, usuário operador)
+- POST /api/conversas/{id}/assumir    a conversa passa para o Marcos (painel)
+- POST /api/conversas/{id}/devolver   a conversa volta para a IA (painel)
+- POST /api/conversas/{id}/pausar     ninguém responde até alguém retomar (painel)
+- POST /api/conversas/{id}/mensagens  o Marcos responde pelo painel (sai pelo WhatsApp)
+- PATCH /api/leads/{id}               status e observação do lead (painel)
+- POST /api/leads/importar            confere e grava a planilha de leads (painel)
+- POST /api/leads/lote                mover de campanha, tirar da fila, colocar na fila (painel)
+- POST /api/campanhas                 cria campanha, sempre desligada (painel)
+- PATCH /api/campanhas/{id}           edita, liga ou desliga a campanha (painel)
+- POST /api/campanhas/{id}/simular    aba Testar: o agente responde sem WhatsApp, com o roteiro da tela (painel)
+- GET  /api/configuracoes/servidor    modo de teste, números liberados e modelo, que só o servidor muda (painel)
+- PATCH /api/configuracoes            número e tipos de aviso, teto do dia, alerta de gasto (painel)
+- GET  /api/whatsapp                  estado, número e perfil de cada instância usada nas campanhas (painel)
+- GET  /api/whatsapp/{inst}/estado    estado de uma instância (o painel consulta enquanto mostra o QR code)
+- POST /api/whatsapp/{inst}/conectar  QR code para reconectar um número desconectado (painel)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Annotated, Literal
+
+from anthropic import AsyncAnthropic
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.agente.nucleo import Agente
+from app.auth_painel import exigir_operador
+from app.config import Config, config
+from app.horario import agora
+from app.logs import proteger_log_de_acesso
+from app.servicos.atendimento import Atendimento
+from app.servicos import campanhas as servico_campanhas
+from app.servicos import configuracoes as servico_config
+from app.servicos import numeros as servico_numeros
+from app.servicos import leads as servico_leads
+from app.servicos.simulacao import simular as simular_conversa
+from app.servicos.envio import Envio
+from app.servicos.painel import AcaoNegada, AcoesPainel, FalhaEnvio, NaoEncontrado
+from app.verificacoes import Ambiente, verificar
+from app.whatsapp.base import ProviderProtegido
+from app.whatsapp.evolution import interpretar_webhook
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("prospector")
+proteger_log_de_acesso()
+
+
+def _criar_whatsapp(cfg: Config) -> ProviderProtegido:
+    if cfg.whatsapp_provider != "evolution":
+        raise RuntimeError(f"WHATSAPP_PROVIDER desconhecido: {cfg.whatsapp_provider}")
+    from app.whatsapp.evolution import Evolution
+
+    return ProviderProtegido(Evolution(cfg.evolution_url, cfg.evolution_api_key), cfg.modo_teste, cfg.permitidos)
+
+
+@asynccontextmanager
+async def ciclo(app: FastAPI):
+    cfg = config()
+    from app.repo_supabase import RepoSupabase
+
+    repo = RepoSupabase(cfg.supabase_url, cfg.supabase_secret_key)
+    agente = Agente(AsyncAnthropic(), cfg.modelo, cfg.effort, cfg.max_voltas_ferramenta)
+    atendimento = Atendimento(
+        repo=repo, whatsapp=_criar_whatsapp(cfg), agente=agente, fuso=cfg.fuso,
+        numero_aviso=cfg.numero_aviso_marcos, espera_seg=cfg.espera_agrupamento_seg,
+        max_historico=cfg.max_historico, max_respostas_ia=cfg.max_respostas_ia,
+    )
+    app.state.repo, app.state.agente, app.state.atendimento = repo, agente, atendimento
+    app.state.ligado_em = datetime.now(timezone.utc)
+    app.state.ultimo_webhook = {}  # instância -> hora do último evento recebido
+    app.state.envio = Envio(repo, atendimento, agente, cfg.fuso)
+    app.state.painel = AcoesPainel(repo, atendimento)
+    if cfg.modo_teste:
+        log.warning("MODO DE TESTE ligado: mensagens só saem para %s", sorted(cfg.permitidos) or "ninguém")
+    worker = None
+    if cfg.worker_ativo:
+        worker = asyncio.create_task(app.state.envio.rodar_sempre())
+    yield
+    if worker:
+        worker.cancel()
+    await atendimento.aguardar_pendentes()
+
+
+app = FastAPI(title="Prospector Axos", lifespan=ciclo)
+
+
+def _exigir_admin(x_admin_token: str = Header(default="")) -> None:
+    esperado = config().admin_token
+    if not esperado or not hmac.compare_digest(x_admin_token, esperado):
+        raise HTTPException(status_code=401, detail="Token de administrador inválido.")
+
+
+@app.get("/saude")
+async def saude() -> dict:
+    return {"ok": True, "modo_teste": config().modo_teste}
+
+
+@app.post("/webhook/evolution/{token}")
+async def webhook_evolution(token: str, request: Request) -> dict:
+    esperado = config().webhook_token
+    if not esperado or not hmac.compare_digest(token, esperado):
+        raise HTTPException(status_code=401, detail="Token inválido.")
+    payload = await request.json()
+    instancia = str(payload.get("instance", "") or "")
+    if instancia:
+        request.app.state.ultimo_webhook[instancia] = datetime.now(timezone.utc)
+    resultados = []
+    for msg in interpretar_webhook(payload):
+        resultados.append(await request.app.state.atendimento.receber(msg))
+    return {"ok": True, "resultados": resultados}
+
+
+class MensagemSimulada(BaseModel):
+    autor: str = Field(pattern="^(lead|ia|humano)$")
+    texto: str = Field(min_length=1, max_length=4000)
+
+
+class PedidoSimulacao(BaseModel):
+    campanha_id: str
+    lead: dict = Field(default_factory=dict, description="nome, empresa, cidade, uf, observacao")
+    mensagens: list[MensagemSimulada] = Field(default_factory=list)
+
+
+@app.post("/simular", dependencies=[Depends(_exigir_admin)])
+async def simular(pedido: PedidoSimulacao, request: Request) -> dict:
+    """Roda o agente numa conversa inventada (aba "Testar" do painel). Não grava e não envia nada."""
+    campanha = await request.app.state.repo.campanha(pedido.campanha_id)
+    if campanha is None:
+        raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+    estado = request.app.state
+    return await simular_conversa(estado.repo, estado.agente, estado.atendimento.agente_modelo, campanha,
+                                  pedido.lead, [m.model_dump() for m in pedido.mensagens], agora(config().fuso))
+
+
+@app.get("/api/verificacoes", dependencies=[Depends(exigir_operador)])
+async def verificacoes(request: Request) -> dict:
+    """Checagens da tela Verificações (PAINEL.md, seção 4.2.1)."""
+    cfg = config()
+    estado = request.app.state
+    amb = Ambiente(
+        whatsapp=estado.atendimento.whatsapp, modelo=cfg.modelo, modo_teste=cfg.modo_teste,
+        total_permitidos=len(cfg.permitidos), worker_ativo=cfg.worker_ativo,
+        ultima_rodada=estado.envio.ultima_rodada, ultimo_webhook=estado.ultimo_webhook,
+        ligado_em=estado.ligado_em, fuso=cfg.fuso,
+    )
+    return await verificar(estado.repo, amb)
+
+
+# --- ações da tela de Conversas -------------------------------------------------
+StatusLead = Literal["novo", "na_fila", "abordado", "respondeu", "qualificado", "agendado",
+                     "sem_resposta", "perdido", "optout"]
+
+
+class PedidoMensagem(BaseModel):
+    texto: str = Field(min_length=1, max_length=4000)
+
+
+class PedidoLead(BaseModel):
+    status: StatusLead | None = None
+    observacao: str | None = Field(default=None, max_length=2000)
+
+
+async def _acao(coro) -> dict:
+    try:
+        resultado = await coro
+    except NaoEncontrado as erro:
+        raise HTTPException(status_code=404, detail=str(erro)) from None
+    except AcaoNegada as erro:
+        raise HTTPException(status_code=409, detail=str(erro)) from None
+    except FalhaEnvio as erro:
+        raise HTTPException(status_code=424, detail=str(erro)) from None
+    return resultado if isinstance(resultado, dict) else {"ok": True}
+
+
+@app.post("/api/conversas/{conversa_id}/assumir", dependencies=[Depends(exigir_operador)])
+async def assumir(conversa_id: str, request: Request) -> dict:
+    return await _acao(request.app.state.painel.assumir(conversa_id))
+
+
+@app.post("/api/conversas/{conversa_id}/devolver", dependencies=[Depends(exigir_operador)])
+async def devolver(conversa_id: str, request: Request) -> dict:
+    return await _acao(request.app.state.painel.devolver(conversa_id))
+
+
+@app.post("/api/conversas/{conversa_id}/pausar", dependencies=[Depends(exigir_operador)])
+async def pausar(conversa_id: str, request: Request) -> dict:
+    return await _acao(request.app.state.painel.pausar(conversa_id))
+
+
+@app.post("/api/conversas/{conversa_id}/mensagens", dependencies=[Depends(exigir_operador)])
+async def responder(conversa_id: str, pedido: PedidoMensagem, request: Request) -> dict:
+    return await _acao(request.app.state.painel.responder(conversa_id, pedido.texto))
+
+
+class LinhaImportacao(BaseModel):
+    nome: str | None = Field(default=None, max_length=2000)
+    telefone: str | None = Field(default=None, max_length=2000)
+    empresa: str | None = Field(default=None, max_length=2000)
+    cidade: str | None = Field(default=None, max_length=2000)
+    uf: str | None = Field(default=None, max_length=2000)
+    observacao: str | None = Field(default=None, max_length=5000)
+
+
+class PedidoImportacao(BaseModel):
+    campanha_id: str
+    linhas: list[LinhaImportacao] = Field(max_length=servico_leads.LIMITE_LINHAS)
+    gravar: bool = False   # False: só confere e devolve o resumo
+    na_fila: bool = False  # True: entram na fila do worker; False: só cadastra
+
+
+class PedidoLote(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+    acao: Literal["mover", "tirar_da_fila", "colocar_na_fila"]
+    campanha_id: str | None = None
+
+
+# rotas fixas antes de /api/leads/{lead_id}
+@app.post("/api/leads/importar", dependencies=[Depends(exigir_operador)])
+async def importar_leads(pedido: PedidoImportacao, request: Request) -> dict:
+    linhas = [l.model_dump() for l in pedido.linhas]
+    return await _acao(servico_leads.importar(request.app.state.repo, pedido.campanha_id, linhas,
+                                              pedido.gravar, pedido.na_fila))
+
+
+@app.post("/api/leads/lote", dependencies=[Depends(exigir_operador)])
+async def leads_em_lote(pedido: PedidoLote, request: Request) -> dict:
+    return await _acao(servico_leads.acao_em_lote(request.app.state.repo, pedido.ids, pedido.acao,
+                                                  pedido.campanha_id))
+
+
+@app.patch("/api/leads/{lead_id}", dependencies=[Depends(exigir_operador)])
+async def alterar_lead(lead_id: str, pedido: PedidoLead, request: Request) -> dict:
+    return await _acao(request.app.state.painel.alterar_lead(lead_id, pedido.status, pedido.observacao))
+
+
+# --- Campanhas (painel) ----------------------------------------------------------------
+
+Hora = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$")]
+
+
+class CamposCampanha(BaseModel):
+    nome: str | None = Field(default=None, max_length=200)
+    nome_atendente: str | None = Field(default=None, max_length=200)
+    site_url: str | None = Field(default=None, max_length=400)
+    objetivo: str | None = Field(default=None, max_length=1000)
+    roteiro: str | None = Field(default=None, max_length=30000)
+    instancia_evolution: str | None = Field(default=None, max_length=200)
+    limite_diario: int | None = Field(default=None, ge=1, le=50)
+    janela_inicio: Hora | None = None
+    janela_fim: Hora | None = None
+    pausa_almoco_inicio: Hora | None = None
+    pausa_almoco_fim: Hora | None = None
+    intervalo_min_seg: int | None = Field(default=None, ge=60, le=3600)
+    intervalo_max_seg: int | None = Field(default=None, ge=60, le=3600)
+    followup_dias: list[int] | None = Field(default=None, max_length=2)
+    dias_semana: list[int] | None = Field(default=None, min_length=1, max_length=7)
+    aquecimento: bool | None = None
+
+
+class NovaCampanha(CamposCampanha):
+    nome: str = Field(min_length=1, max_length=200)
+    produto: Literal["programa_atlas", "axos_relatorios"]
+    objetivo: str = Field(min_length=1, max_length=1000)
+    instancia_evolution: str = Field(min_length=1, max_length=200)
+
+
+class EdicaoCampanha(CamposCampanha):
+    produto: Literal["programa_atlas", "axos_relatorios"] | None = None
+    ativa: bool | None = None
+
+
+class PedidoSimulacaoPainel(BaseModel):
+    lead: dict = Field(default_factory=dict)
+    mensagens: list[MensagemSimulada] = Field(default_factory=list, max_length=60)
+    rascunho: dict | None = Field(default=None, description="nome_atendente, site_url, objetivo, roteiro ainda sem salvar")
+
+
+def _hoje():
+    return agora(config().fuso).date()
+
+
+@app.post("/api/campanhas", dependencies=[Depends(exigir_operador)])
+async def criar_campanha(pedido: NovaCampanha, request: Request) -> dict:
+    campos = pedido.model_dump(exclude_unset=True)
+    return await _acao(servico_campanhas.criar(request.app.state.repo, campos, _hoje()))
+
+
+@app.patch("/api/campanhas/{campanha_id}", dependencies=[Depends(exigir_operador)])
+async def editar_campanha(campanha_id: str, pedido: EdicaoCampanha, request: Request) -> dict:
+    campos = pedido.model_dump(exclude_unset=True)
+    return await _acao(servico_campanhas.editar(request.app.state.repo, campanha_id, campos, _hoje()))
+
+
+@app.post("/api/campanhas/{campanha_id}/simular", dependencies=[Depends(exigir_operador)])
+async def simular_no_painel(campanha_id: str, pedido: PedidoSimulacaoPainel, request: Request) -> dict:
+    estado = request.app.state
+    campanha = await estado.repo.campanha(campanha_id)
+    if campanha is None:
+        raise HTTPException(status_code=404, detail="Campanha não encontrada.")
+    return await simular_conversa(estado.repo, estado.agente, estado.atendimento.agente_modelo, campanha,
+                                  pedido.lead, [m.model_dump() for m in pedido.mensagens],
+                                  agora(config().fuso), pedido.rascunho)
+
+
+# --- Configurações (painel) ------------------------------------------------------------
+
+class EdicaoConfiguracoes(BaseModel):
+    numero_aviso: str | None = Field(default=None, max_length=40)
+    aviso_handoff: bool | None = None
+    aviso_agendamento: bool | None = None
+    aviso_desconectado: bool | None = None
+    aviso_campanha_pausada: bool | None = None
+    aviso_fora_do_esperado: bool | None = None
+    teto_envios_dia: int | None = Field(default=None, ge=1, le=100)
+    alerta_gasto_reais: float | None = Field(default=None, gt=0, le=100_000)
+    alerta_cotacao: float | None = Field(default=None, gt=0, le=100)
+
+
+@app.get("/api/configuracoes/servidor", dependencies=[Depends(exigir_operador)])
+async def configuracoes_servidor() -> dict:
+    return servico_config.servidor(config())
+
+
+@app.patch("/api/configuracoes")
+async def editar_configuracoes(pedido: EdicaoConfiguracoes, request: Request,
+                               quem: str = Depends(exigir_operador)) -> dict:
+    estado = request.app.state
+    resultado = await _acao(servico_config.editar(estado.repo, pedido.model_dump(exclude_unset=True), quem))
+    estado.atendimento.esquecer_configuracoes()  # avisos e teto valem já na próxima rodada
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in resultado.items()}
+
+
+@app.get("/api/whatsapp", dependencies=[Depends(exigir_operador)])
+async def numeros_whatsapp(request: Request) -> dict:
+    estado = request.app.state
+    lista = await servico_numeros.listar(estado.repo, estado.atendimento.whatsapp)
+    for item in lista:
+        estado.envio.anotar_conexao(item["instancia"], item["estado"])
+    return {"numeros": lista}
+
+
+@app.get("/api/whatsapp/{instancia}/estado", dependencies=[Depends(exigir_operador)])
+async def estado_whatsapp(instancia: str, request: Request) -> dict:
+    estado = request.app.state
+    r = await _acao(servico_numeros.estado(estado.repo, estado.atendimento.whatsapp, instancia))
+    estado.envio.anotar_conexao(instancia, r["estado"])
+    return r
+
+
+@app.post("/api/whatsapp/{instancia}/conectar", dependencies=[Depends(exigir_operador)])
+async def conectar_whatsapp(instancia: str, request: Request) -> dict:
+    estado = request.app.state
+    return await _acao(servico_numeros.conectar(estado.repo, estado.atendimento.whatsapp, instancia))

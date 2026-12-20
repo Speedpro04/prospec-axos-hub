@@ -1,0 +1,58 @@
+@import "tailwindcss";
+@import "./styles/axos-tokens.css";
+@import "./styles/prospector.css";
+
+@theme inline {
+  --font-ui: var(--axos-font-ui);
+  --font-marca: var(--axos-font-brand);
+  --radius-axos: var(--axos-radius-base);
+
+  /* menu lateral: tokens Axos */
+  --color-menu: var(--axos-color-surface);
+  --color-menu-ativo: var(--axos-color-navy);
+  --color-menu-borda: var(--axos-color-border);
+  --color-menu-texto: var(--axos-color-text);
+  --color-menu-suave: var(--axos-color-text-muted);
+
+  /* conteúdo: grafite */
+  --color-fundo: var(--prospector-bg);
+  --color-cartao: var(--prospector-surface);
+  --color-destaque: var(--prospector-raised);
+  --color-borda: var(--prospector-border);
+  --color-texto: var(--prospector-text);
+  --color-suave: var(--prospector-text-muted);
+
+  /* acentos e estados (base Axos). Vermelho só em ícone, borda e ponto: como texto não passa no AA. */
+  --color-ouro: var(--axos-color-gold);
+  --color-navy: var(--axos-color-navy);
+  --color-sucesso: var(--axos-color-success);
+  --color-perigo: var(--axos-color-danger);
+}
+
+html,
+body,
+#raiz {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--prospector-bg);
+  color: var(--prospector-text);
+  font-family: var(--axos-font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--axos-color-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

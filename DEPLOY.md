@@ -1,0 +1,97 @@
+# Deploy no EasyPanel
+
+São **dois serviços** no mesmo projeto do EasyPanel, os dois do mesmo repositório do GitHub:
+
+```
+Internet ──https──> painel (nginx, porta 80) ──/api, /webhook, /saude──> backend (FastAPI, porta 8000)
+                         │
+                         └── arquivos do React (login, telas)
+```
+
+O painel e o backend ficam no **mesmo endereço**: o nginx do painel repassa as rotas do backend.
+Assim não tem CORS, e o backend nem precisa de domínio próprio.
+
+## 1. Serviço `backend`
+
+1. No projeto (ex.: `prospector`), crie um serviço **App** chamado `backend`.
+2. **Fonte**: GitHub, repositório `Speedpro04/prospec-axos-hub`, branch `main`, **build path `/backend`**.
+   Se o repositório for privado, o EasyPanel precisa estar conectado à sua conta do GitHub.
+3. **Build**: Dockerfile (o arquivo é `backend/Dockerfile`).
+4. **Environment**: as mesmas linhas do `backend/.env`, com os valores de produção.
+
+   | Variável | Valor |
+   |---|---|
+   | `SUPABASE_URL` | `https://itcvtrmyoaayukgcogjh.supabase.co` |
+   | `SUPABASE_SECRET_KEY` | a `sb_secret_...` (só aqui, nunca no painel) |
+   | `ANTHROPIC_API_KEY` | a chave da Anthropic |
+   | `MODELO` / `EFFORT` | `claude-haiku-5-5` / `low` |
+   | `WHATSAPP_PROVIDER` | `evolution` |
+   | `EVOLUTION_URL` / `EVOLUTION_API_KEY` | servidor e chave da Evolution |
+   | `WEBHOOK_TOKEN` | um segredo longo (pode ser o mesmo do `.env`) |
+   | `ADMIN_TOKEN` | outro segredo longo |
+   | `MODO_TESTE` | `true` até a liberação para leads reais |
+   | `NUMEROS_PERMITIDOS` | o celular de teste, em `+55...` |
+   | `NUMERO_AVISO_MARCOS` | o celular que recebe os avisos |
+   | `WORKER_ATIVO` | `false` até testar a resposta da IA |
+
+   Sem `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `EVOLUTION_URL` e `EVOLUTION_API_KEY` o backend não sobe (de propósito).
+5. **Domínio**: não precisa. Se quiser um (por exemplo, para chamar `/simular`), a porta de destino é **8000**.
+6. **Uma réplica só.** O agrupamento das mensagens e o worker de envio ficam na memória do processo:
+   duas réplicas mandariam mensagens em dobro.
+
+## 2. Serviço `painel`
+
+1. No mesmo projeto, crie outro **App** chamado `painel`.
+2. **Fonte**: o mesmo repositório e a branch `main`, **build path `/frontend`**. **Build**: Dockerfile.
+3. **Environment**:
+
+   | Variável | Valor | Quando vale |
+   |---|---|---|
+   | `VITE_SUPABASE_URL` | `https://itcvtrmyoaayukgcogjh.supabase.co` | no build |
+   | `VITE_SUPABASE_PUBLISHABLE_KEY` | a `sb_publishable_...` (nunca a secreta: o build recusa) | no build |
+   | `VITE_COTACAO_DOLAR` | `5.50` | no build |
+   | `BACKEND_URL` | `http://prospector_backend:8000` (`<projeto>_<serviço>`) | ao rodar |
+
+   As variáveis `VITE_` ficam gravadas no JavaScript: depois de mudar uma delas, clique em **Deploy**
+   (reiniciar não basta). O modo demonstração nunca liga no build de produção.
+4. **Domínio**: o endereço do painel (por exemplo, `prospector.axoshub.com`), porta de destino **80**, HTTPS ligado.
+
+## 3. Supabase
+
+Em **Authentication > URL Configuration**:
+- **Site URL**: `https://<domínio do painel>`
+- **Redirect URLs**: inclua `https://<domínio do painel>/nova-senha` (link de "Esqueci a senha").
+
+Em **Authentication > Sign In / Providers > Email**, deixe "Allow new users to sign up" **desligado**.
+
+## 4. Webhook da Evolution
+
+Na instância de cada produto, aponte o webhook (evento `MESSAGES_UPSERT`) para:
+
+```
+https://<domínio do painel>/webhook/evolution/<WEBHOOK_TOKEN>
+```
+
+O token vai no caminho, por isso o log de acesso do backend mostra `/webhook/evolution/***` e o nginx não grava essa rota.
+
+## 5. Conferir depois do deploy
+
+1. `https://<domínio do painel>/saude` responde `{"ok":true,"modo_teste":true}`.
+2. O login abre e a tela **Verificações** mostra banco, IA e números.
+3. Em **Configurações**, os números aparecem com o estado da Evolution.
+
+## Teste das imagens na sua máquina (opcional)
+
+Com o Docker instalado, na pasta do projeto:
+
+```powershell
+docker compose --env-file frontend/.env.local up --build
+```
+
+O painel abre em http://localhost:8080 e o backend usa o `backend/.env`.
+
+## Conferência automática no GitHub
+
+Cada push na `main` roda `.github/workflows/conferir.yml`: testes do backend e do painel, build das duas
+imagens e um teste com os containers no ar (`/saude`, rotas do React, `/api` pedindo login). Se ficar
+vermelho, o deploy no EasyPanel provavelmente vai falhar do mesmo jeito.

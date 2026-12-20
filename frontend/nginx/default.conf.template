@@ -1,0 +1,55 @@
+# Painel do Prospector Axos. O nginx troca ${BACKEND_URL} pelo valor do ambiente ao subir.
+
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+
+    server_tokens off;
+    # Importação de leads em CSV vai no corpo do pedido.
+    client_max_body_size 10m;
+
+    # DNS interno do Docker: o painel sobe mesmo se o backend ainda estiver iniciando.
+    resolver 127.0.0.11 valid=30s ipv6=off;
+    set $backend ${BACKEND_URL};
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    # O simulador de campanha espera a resposta da IA.
+    proxy_read_timeout 120s;
+
+    location /api/ {
+        proxy_pass $backend;
+    }
+
+    location /webhook/ {
+        # O token do webhook vai no caminho: não gravar no log.
+        access_log off;
+        proxy_pass $backend;
+    }
+
+    location = /saude {
+        proxy_pass $backend;
+    }
+
+    # Arquivos com hash no nome: podem ficar em cache por um ano.
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # Rotas do React (/leads, /campanhas...) caem no index.html, que nunca fica em cache.
+    location / {
+        expires -1;
+        try_files $uri $uri/ /index.html;
+    }
+}

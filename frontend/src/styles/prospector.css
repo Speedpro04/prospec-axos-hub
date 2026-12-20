@@ -1,0 +1,13 @@
+/*
+ * Camada do Prospector (decisão do Marcos, 20/12/2026).
+ * O menu lateral usa os tokens azul-marinho da Axos; a área de conteúdo usa grafite.
+ * Levar para o axos-design como tokens/products/prospector.tokens.json (pendência no MEMORY.md).
+ */
+:root {
+  --prospector-bg: #191919;          /* fundo do conteúdo */
+  --prospector-surface: #252525;     /* cartões */
+  --prospector-raised: #303030;      /* destaque, item selecionado, balão da IA */
+  --prospector-border: #404040;      /* bordas */
+  --prospector-text: #EFEFEF;        /* texto */
+  --prospector-text-muted: #A6A6A6;  /* texto secundário */
+}

@@ -1,0 +1,25 @@
+:root {
+  --axos-color-navy: #0A2540;
+  --axos-color-gold: #C9A24B;
+  --axos-color-bg: #07182B;
+  --axos-color-surface: #0D2D4D;
+  --axos-color-border: #1B3F66;
+  --axos-color-text: #E8EEF5;
+  --axos-color-text-muted: #9FB3C8;
+  --axos-color-danger: #E5484D;
+  --axos-color-success: #30A46C;
+  --axos-font-ui: Archivo, system-ui, sans-serif;
+  --axos-font-display: 'Cormorant Garamond', serif;
+  --axos-font-brand: Montserrat, system-ui, sans-serif;
+  --axos-radius-base: 5px;
+  --axos-space-1: 4px;
+  --axos-space-2: 8px;
+  --axos-space-3: 12px;
+  --axos-space-4: 16px;
+  --axos-space-6: 24px;
+  --axos-space-8: 32px;
+  --axos-weight-regular: 400;
+  --axos-weight-medium: 500;
+  --axos-weight-semibold: 600;
+  color-scheme: dark;
+}
