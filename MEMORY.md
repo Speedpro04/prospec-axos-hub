@@ -77,6 +77,7 @@ Formato: data (dd/mm/aaaa), decisão, motivo.
 - [x] ~~Aquecimento automático do chip~~: feito no worker (15 por dia, +10 por semana até o limite da campanha), 20/12/2026. Verificações avisa quando está desligado com limite acima de 15.
 - [ ] Bloqueios e denúncias não são medidos (a Evolution não avisa). A tela Verificações mostra isso como informação, e Configurações também.
 - [ ] Preencher em Configurações o número pessoal para os avisos (não pode ser um chip de prospecção). Enquanto o modo de teste estiver ligado, esse número precisa estar em `NUMEROS_PERMITIDOS`, senão o aviso não sai.
+- [ ] Deixar o repositório `Speedpro04/prospec-axos-hub` **privado depois do deploy**. Ele foi publicado público em 20/12/2026, a pedido do Marcos, para o primeiro deploy. Sem chaves, mas com o prompt dos agentes, os preços e o número do chip do Atlas. Ao ficar privado, o EasyPanel precisa estar conectado à conta do GitHub para continuar puxando o código.
 - [ ] Conferir o QR code de Reconectar com a Evolution de verdade (a rota usa `/instance/connect` e `/instance/fetchInstances`, que mudam um pouco entre as versões 1 e 2 da Evolution).
 
 ## Alertas
