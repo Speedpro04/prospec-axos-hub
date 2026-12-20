@@ -65,9 +65,10 @@ Cada produto vira uma **campanha** no sistema, com público, roteiro e objetivo 
 - **Handoff**: o Marcos assume a conversa pelo painel ou respondendo pelo próprio celular; a IA para naquela conversa.
 - **Painel**: funil, leads, caixa de conversas, campanhas, configurações.
 - **Notificação**: avisar o Marcos no WhatsApp pessoal quando um lead quente aparece ou uma call é agendada.
+- **Garimpo** (adiantado em 20/12/2026): busca diária de empresas no Google Maps pela API oficial do Google Places, um estado por dia em rodízio, para cada produto. A IA filtra o perfil, o backend confere o WhatsApp e quem passa entra em Leads como `novo`, para o Marcos revisar. Nada é enviado pelo garimpo. Detalhes em `AGENT.md`, seção 12, e `PAINEL.md`, seção 4.7.
 
 ### Fora (por enquanto)
-- Busca automática de leads (Google Maps / Places): fase 3.
+- Busca de leads por CNPJ (base da Receita Federal): fica para depois do Google Maps; o garimpo já nasce com espaço para outra fonte.
 - Áudio (transcrição e resposta com a voz clonada do Marcos pelo ElevenLabs). Já especificado em `AGENT.md`, seção 11; quando entra está em aberto. Os áudios de `C:\audio-prospecção` ficam para depois.
 - WhatsApp Cloud API oficial. A camada de provider já nasce trocável, mas só a Evolution é implementada.
 - Multiusuário e equipe de vendas: só o Marcos no MVP.
@@ -137,6 +138,9 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 | `eventos` | id, lead_id, tipo (qualificou, agendou, handoff, optout, erro...), dados (jsonb), criado_em |
 | `optout` | telefone (PK), motivo, criado_em |
 | `uso_ia` | id, conversa_id, modelo, tokens_entrada, tokens_saida, tokens_cache, custo_usd, criado_em |
+| `garimpo` | produto (PK), ativo, campanha_id, estados, termos, buscas_por_dia, atualizado_em, atualizado_por |
+| `garimpo_rodadas` | id, produto, uf, fonte, origem (`agenda` / `painel`), iniciada_em, terminada_em, buscas, encontradas, novos, repetidos, sem_telefone, sem_whatsapp, optout, fora_do_perfil, custo_ia_usd, erro |
+| `garimpo_vistos` | fonte, id_externo, produto (PK composta), resultado, visto_em (só o backend lê) |
 
 **Status do lead:** `novo → na_fila → abordado → respondeu → qualificado → agendado`, com saídas `sem_resposta`, `perdido` e `optout`.
 
@@ -147,6 +151,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 3. **Conversas**: lista à esquerda, chat à direita (estilo WhatsApp, cores Axos); botões *Assumir*, *Devolver à IA*, *Encerrar*; resumo do lead ao lado.
 4. **Campanhas**: roteiro, objetivo, limites, horário, ligar e pausar.
 5. **Configurações**: instância Evolution, número de aviso do Marcos, limites globais, custo do mês.
+6. **Garimpo**: liga e desliga a busca diária por produto, campanha de destino, estados, termos, buscas por dia e o histórico das rodadas.
 
 ## 11. Fases
 
@@ -155,7 +160,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 | 1 | Banco + backend + agente | Uma conversa completa com o número de teste do Marcos, do envio ao agendamento, gravada no Supabase |
 | 2 | Painel | O Marcos importa leads, acompanha e assume conversas sem abrir o Supabase |
 | 3 | Piloto real | 30 dias, 1 campanha por produto, métricas da seção 4 medidas |
-| 4 | Extras | Busca de leads, áudio, Cloud API oficial |
+| 4 | Extras | Busca de leads por CNPJ, áudio, Cloud API oficial (a busca no Google Maps foi adiantada em 20/12/2026) |
 
 ## 12. Riscos
 

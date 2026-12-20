@@ -1,8 +1,10 @@
 /** Chamadas ao backend FastAPI (/api). Em localhost o Vite repassa para a porta 8000. */
 import type { CampanhaCompleta, RespostaSimulada } from "../dados/campanhas";
 import type { Configuracoes, NumeroWhatsapp, QrConexao, Servidor } from "../dados/configuracoes";
+import type { ConfigGarimpo, ServidorGarimpo } from "../dados/garimpo";
 import type { LinhaImportacao, ResumoImportacao } from "../dados/leads";
 import type { Verificacoes } from "../dados/verificacoes";
+import type { Produto } from "./produtos";
 import { supabase } from "./supabase";
 
 export class ErroApi extends Error {}
@@ -83,3 +85,11 @@ export const editarConfiguracoesApi = (campos: Record<string, unknown>) => pedir
 export const numerosApi = () => pedir<{ numeros: NumeroWhatsapp[] }>("/api/whatsapp").then((r) => r.numeros);
 export const estadoNumeroApi = (instancia: string) => pedir<{ estado: string; erro?: string }>(numero(instancia, "estado"));
 export const conectarNumeroApi = (instancia: string) => pedir<QrConexao>(numero(instancia, "conectar"), "POST");
+
+// --- Garimpo ---------------------------------------------------------------------------
+
+export const servidorGarimpoApi = () => pedir<ServidorGarimpo>("/api/garimpo/servidor");
+export const editarGarimpoApi = (produto: Produto, campos: Record<string, unknown>) =>
+  pedir<ConfigGarimpo>(`/api/garimpo/${produto}`, "PATCH", campos);
+export const rodarGarimpoApi = (produto: Produto) =>
+  pedir<{ iniciada: true; uf: string; limite: number }>(`/api/garimpo/${produto}/rodar`, "POST");

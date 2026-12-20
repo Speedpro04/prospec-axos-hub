@@ -62,6 +62,18 @@ class ProviderProtegido:
             raise RuntimeError("Este provider não reconecta pelo painel.")
         return await pedir(instancia)
 
+    async def com_whatsapp(self, instancia: str, telefones: list[str]) -> dict[str, bool] | None:
+        """Quais números têm WhatsApp. Só consulta, não envia: o modo de teste não se aplica.
+        Devolve None quando o provider não sabe conferir ou a consulta falhou."""
+        consulta = getattr(self._real, "com_whatsapp", None)
+        if consulta is None or not telefones:
+            return None if consulta is None else {}
+        try:
+            return await consulta(instancia, telefones)
+        except Exception as e:  # noqa: BLE001 - sem conferência, o garimpo segue e anota
+            log.warning("Não deu para conferir o WhatsApp de %d números: %s", len(telefones), type(e).__name__)
+            return None
+
     def pode_enviar(self, telefone: str) -> bool:
         return not self._modo_teste or telefone in self._permitidos
 

@@ -8,7 +8,7 @@ from datetime import date, datetime
 from postgrest.exceptions import APIError
 from supabase import Client, create_client
 
-from app.repo import CONFIG_PADRAO
+from app.repo import CONFIG_PADRAO, GARIMPO_PADRAO, garimpo_padrao
 
 _CAMPOS_DATA = ("abordado_em", "criado_em", "atualizado_em", "ultima_mensagem_em",
                 "ultima_entrada_em", "ultima_saida_em")
@@ -273,3 +273,67 @@ class RepoSupabase:
             if len(linhas) < 1000:
                 return total
             de += 1000
+
+    # --- garimpo ---------------------------------------------------------------
+    @staticmethod
+    def _garimpo(linha: dict | None) -> dict | None:
+        if linha is None:
+            return None
+        linha["estados"] = [str(e).strip().upper() for e in linha.get("estados") or []]
+        linha["termos"] = list(linha.get("termos") or [])
+        return _linha(linha)
+
+    @staticmethod
+    def _rodada(linha: dict) -> dict:
+        for campo in ("iniciada_em", "terminada_em"):
+            linha[campo] = _dt(linha.get(campo))
+        linha["custo_ia_usd"] = float(linha.get("custo_ia_usd") or 0)
+        return linha
+
+    async def garimpo_config(self):
+        linhas = (await self._rodar(lambda: self._t("garimpo").select("*").order("produto").execute())).data
+        presentes = {l["produto"]: self._garimpo(l) for l in linhas}
+        return [presentes.get(p) or garimpo_padrao(p) for p in GARIMPO_PADRAO]
+
+    async def garimpo_produto(self, produto):
+        linha = await self._um(self._t("garimpo").select("*").eq("produto", produto))
+        return self._garimpo(linha) if linha else garimpo_padrao(produto)
+
+    async def salvar_garimpo(self, produto, campos):
+        await self._rodar(lambda: self._t("garimpo").upsert(
+            {"produto": produto, **_serializar(campos), "atualizado_em": datetime.now().astimezone().isoformat()},
+            on_conflict="produto").execute())
+        return await self.garimpo_produto(produto)
+
+    async def rodadas_garimpo_desde(self, desde):
+        linhas = (await self._rodar(lambda: self._t("garimpo_rodadas").select("*")
+                                    .gte("iniciada_em", desde.isoformat()).order("iniciada_em")
+                                    .limit(1000).execute())).data
+        return [self._rodada(l) for l in linhas]
+
+    async def ultima_rodada_garimpo(self, produto):
+        r = await self._rodar(lambda: self._t("garimpo_rodadas").select("*").eq("produto", produto)
+                              .order("iniciada_em", desc=True).limit(1).execute())
+        return self._rodada(r.data[0]) if r.data else None
+
+    async def criar_rodada_garimpo(self, campos):
+        r = await self._rodar(lambda: self._t("garimpo_rodadas").insert(_serializar(campos)).execute())
+        return self._rodada(r.data[0])
+
+    async def atualizar_rodada_garimpo(self, rodada_id, campos):
+        await self._atualizar("garimpo_rodadas", rodada_id, campos)
+
+    async def garimpo_vistos(self, fonte, produto, ids):
+        achados: set[str] = set()
+        for i in range(0, len(ids), self._PARTE):
+            parte = ids[i:i + self._PARTE]
+            linhas = await self._varios(self._t("garimpo_vistos").select("id_externo")
+                                        .eq("fonte", fonte).eq("produto", produto).in_("id_externo", parte))
+            achados |= {l["id_externo"] for l in linhas}
+        return achados
+
+    async def marcar_vistos_garimpo(self, linhas):
+        for i in range(0, len(linhas), 500):
+            parte = linhas[i:i + 500]
+            await self._rodar(lambda: self._t("garimpo_vistos").upsert(
+                parte, on_conflict="fonte,id_externo,produto").execute())

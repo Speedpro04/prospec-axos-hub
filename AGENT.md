@@ -179,3 +179,24 @@ Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos 
 - resposta com siglas técnicas (US, LP, PM) e valores em reais, para conferir a pronúncia;
 - pergunta do outro produto por áudio, para conferir o isolamento de escopo;
 - áudio fixo saindo do cache sem gastar crédito.
+
+## 12. Garimpeiro (busca de leads no Google Maps)
+
+Construído em 20/12/2026. Não conversa com ninguém: procura empresas, filtra e cadastra em Leads como `novo`. Código em `backend/app/garimpo/`.
+
+**Fonte**: API oficial do Google Places (Text Search, versão nova), com a chave `GOOGLE_PLACES_API_KEY` só no backend. Raspar o site do Google Maps é proibido pelos termos do Google e não é feito.
+- Consulta: `"{termo} em {estado}"` (ex.: "marina em Santa Catarina"), em português, região BR.
+- Cada página traz até 20 empresas e conta como **uma busca**. Até 3 páginas por termo. Primeiro a página 1 de cada termo, depois as seguintes, até acabar o limite do dia.
+- Campos pedidos: nome, telefone, endereço, cidade, UF, site, categoria, tipos e situação (fechada de vez é descartada). Pedir telefone e site põe a busca na faixa mais cara do Google: **conferir a tabela de preços do Google antes de subir o teto**.
+
+**Rotina**: uma rodada por produto ligado por dia, a partir de `GARIMPO_HORA` (padrão 7h, Brasília). Cada rodada roda **um estado**, o próximo da lista depois do último que rodou (rodízio). Limites: buscas por dia do produto (1 a 60, padrão 10) e o **teto do mês somando os dois produtos** (`GARIMPO_TETO_BUSCAS_MES`, padrão 900). "Rodar agora" no painel usa as mesmas regras e roda mesmo com a rotina desligada.
+
+**Filtros, do mais barato para o mais caro**:
+1. já vista antes neste produto (`garimpo_vistos`): não paga de novo IA nem conferência;
+2. sem telefone, telefone repetido na rodada (filiais), já na base de leads ou em opt-out;
+3. **IA**: `claude-haiku-5-5`, `effort: low`, saída estruturada (`output_config.format` com JSON Schema), uma chamada por grupo de até 20 empresas. Para cada uma devolve `perfil` (`sim` / `talvez` / `nao`), `score` de 0 a 100 e um motivo curto. `nao` é descartada; `sim` e `talvez` seguem. O perfil de cada produto fica em `app/garimpo/perfis.py`. Recusa ou corte por tamanho deixam o grupo para a próxima rodada (sem marcar como visto). O custo entra em `uso_ia`, marcado com a campanha de destino;
+4. **WhatsApp**: a Evolution confere se o número tem WhatsApp (`/chat/whatsappNumbers`), na instância da campanha de destino. Só consulta, não envia nada. Se a consulta falhar, o lead entra assim mesmo com a anotação "WhatsApp não conferido". Telefone fixo não é descartado pelo formato (pode ter WhatsApp Business).
+
+**Lead gravado**: status `novo`, origem `garimpo_maps`, empresa, cidade, UF, score da IA e uma observação com a categoria, o endereço, o site e o motivo da IA. Sem nome de pessoa: a primeira mensagem usa a saudação sem nome. **Nada entra na fila sozinho**: o Marcos revisa em Leads e coloca na fila.
+
+**Fica para depois**: busca por CNPJ (base pública da Receita Federal), como outra fonte do mesmo garimpo.

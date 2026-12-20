@@ -12,6 +12,7 @@ import { Campanhas } from "./telas/campanhas/Campanhas";
 import { EditarCampanha } from "./telas/campanhas/EditarCampanha";
 import { Configuracoes } from "./telas/configuracoes/Configuracoes";
 import { Conversas } from "./telas/conversas/Conversas";
+import { Garimpo } from "./telas/garimpo/Garimpo";
 import { Leads } from "./telas/leads/Leads";
 import { Medicoes } from "./telas/medicoes/Medicoes";
 import { Verificacoes } from "./telas/Verificacoes";
@@ -69,6 +70,7 @@ export function App() {
             <Route path="campanhas" element={<Campanhas />} />
             <Route path="campanhas/nova" element={<EditarCampanha />} />
             <Route path="campanhas/:id" element={<EditarCampanha />} />
+            <Route path="garimpo" element={<Garimpo />} />
             <Route path="configuracoes" element={<Configuracoes />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

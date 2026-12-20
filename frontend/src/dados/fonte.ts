@@ -8,13 +8,16 @@ import {
   devolverConversa,
   editarCampanhaApi,
   editarConfiguracoesApi,
+  editarGarimpoApi,
   estadoNumeroApi,
   importarLeadsApi,
   leadsEmLoteApi,
   numerosApi,
   pausarConversa,
   responderConversa,
+  rodarGarimpoApi,
   servidorApi,
+  servidorGarimpoApi,
   simularCampanhaApi,
   type AcaoLote,
   type PedidoImportacao,
@@ -22,6 +25,7 @@ import {
   type ResultadoLote,
 } from "../lib/api";
 import { ultimosDias } from "../lib/formato";
+import type { Produto } from "../lib/produtos";
 import { MODO_DEMO } from "../lib/supabase";
 import type { CampanhaCompleta, RespostaSimulada, ResumoCampanha } from "./campanhas";
 import type { Configuracoes, NumeroWhatsapp, Optout, QrConexao, Servidor } from "./configuracoes";
@@ -39,11 +43,14 @@ import {
   optoutDemo,
   servidorDemo,
 } from "./demoConfiguracoes";
+import { configGarimpoDemo, editarGarimpoDemo, rodadasDemo, rodarGarimpoDemo, servidorGarimpoDemo } from "./demoGarimpo";
 import { acoesDemo, assinarDemo, detalheDemo, listarDemo } from "./demoConversas";
 import { campanhasDemo, importarDemo, listarLeadsDemo, loteDemo } from "./demoLeads";
 import { assinarSupabase, carregarConversasSupabase, carregarDetalheSupabase, type Mudanca } from "./fonteConversas";
 import { carregarCampanhasSupabase } from "./fonteCampanhas";
 import { carregarConfiguracoesSupabase, carregarCustoMesSupabase, carregarOptoutSupabase } from "./fonteConfiguracoes";
+import { carregarConfigGarimpoSupabase, carregarRodadasSupabase } from "./fonteGarimpo";
+import type { ConfigGarimpo, RodadaGarimpo, ServidorGarimpo } from "./garimpo";
 import { carregarCampanhasLeadsSupabase, carregarLeadsSupabase } from "./fonteLeads";
 import { carregarEntrada, carregarHumanos } from "./fonteSupabase";
 import type { CampanhaLeads, Lead, ResumoImportacao } from "./leads";
@@ -158,4 +165,16 @@ export const acoesConfiguracoes = {
   editar: (campos: Record<string, unknown>): Promise<Configuracoes> => (MODO_DEMO ? editarConfiguracoesDemo(campos) : editarConfiguracoesApi(campos)),
   estadoNumero: (instancia: string): Promise<{ estado: string; erro?: string }> => (MODO_DEMO ? estadoNumeroDemo(instancia) : estadoNumeroApi(instancia)),
   conectar: (instancia: string): Promise<QrConexao> => (MODO_DEMO ? conectarDemo(instancia) : conectarNumeroApi(instancia)),
+};
+
+// --- Garimpo ----------------------------------------------------------------------------
+
+export const carregarConfigGarimpo = (): Promise<ConfigGarimpo[]> => (MODO_DEMO ? configGarimpoDemo() : carregarConfigGarimpoSupabase());
+export const carregarRodadas = (): Promise<RodadaGarimpo[]> => (MODO_DEMO ? rodadasDemo() : carregarRodadasSupabase());
+export const carregarServidorGarimpo = (): Promise<ServidorGarimpo> => (MODO_DEMO ? servidorGarimpoDemo() : servidorGarimpoApi());
+
+export const acoesGarimpo = {
+  editar: (produto: Produto, campos: Record<string, unknown>): Promise<ConfigGarimpo> =>
+    MODO_DEMO ? editarGarimpoDemo(produto, campos) : editarGarimpoApi(produto, campos),
+  rodar: (produto: Produto) => (MODO_DEMO ? rodarGarimpoDemo(produto) : rodarGarimpoApi(produto)),
 };

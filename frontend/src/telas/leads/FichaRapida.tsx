@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Botao } from "../../componentes/ui/Botao";
+import { origemLegivel } from "../../dados/garimpo";
 import { cidadeDe, type Lead } from "../../dados/leads";
 import type { AcaoLote } from "../../lib/api";
 import { infoProduto } from "../../lib/produtos";
@@ -31,7 +32,7 @@ export function FichaRapida({ lead, ocupado, executar }: { lead: Lead; ocupado: 
         <Linha rotulo="Status">
           <EtiquetaStatus status={lead.status} />
         </Linha>
-        <Linha rotulo="Cadastrado em">{`${cadastrado} · ${lead.origem === "csv" ? "planilha" : lead.origem}`}</Linha>
+        <Linha rotulo="Cadastrado em">{`${cadastrado} · ${origemLegivel(lead.origem)}`}</Linha>
         <Linha rotulo="Observação">{lead.observacao}</Linha>
       </dl>
 

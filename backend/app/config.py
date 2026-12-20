@@ -32,6 +32,11 @@ class Config(BaseSettings):
     # Painel e ferramentas internas
     admin_token: str = ""
 
+    # Garimpeiro de leads (Google Places). Sem chave, o garimpo não roda.
+    google_places_api_key: str = ""
+    garimpo_teto_buscas_mes: int = 900  # o Google dá cerca de 1.000 buscas com telefone por mês
+    garimpo_hora: int = 7               # a rodada do dia começa a partir desta hora (Brasília)
+
     # Comportamento
     worker_ativo: bool = False
     espera_agrupamento_seg: float = 8.0

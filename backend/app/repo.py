@@ -35,6 +35,19 @@ CONFIG_PADRAO: dict = {
 }
 
 
+# O mesmo padrão da tabela public.garimpo (migration 20261221000000_garimpo.sql)
+GARIMPO_PADRAO: dict[str, dict] = {
+    "programa_atlas": {"termos": ["marina", "clube náutico", "iate clube", "garagem náutica"]},
+    "axos_relatorios": {"termos": ["ensaios não destrutivos", "inspeção de solda", "inspeção de equipamentos",
+                                   "ultrassom industrial"]},
+}
+
+
+def garimpo_padrao(produto: str) -> dict:
+    return {"produto": produto, "ativo": False, "campanha_id": None, "estados": [], "buscas_por_dia": 10,
+            "atualizado_em": None, "atualizado_por": None, **GARIMPO_PADRAO[produto]}
+
+
 class Repo(Protocol):
     async def campanha(self, campanha_id: str) -> dict | None: ...
     async def campanhas_ativas(self) -> list[dict]: ...
@@ -92,6 +105,17 @@ class Repo(Protocol):
     async def abordados_hoje_total(self, desde: datetime) -> int: ...
     async def custo_desde(self, desde: datetime) -> float: ...
 
+    # garimpo
+    async def garimpo_config(self) -> list[dict]: ...
+    async def garimpo_produto(self, produto: str) -> dict | None: ...
+    async def salvar_garimpo(self, produto: str, campos: dict) -> dict: ...
+    async def rodadas_garimpo_desde(self, desde: datetime) -> list[dict]: ...
+    async def ultima_rodada_garimpo(self, produto: str) -> dict | None: ...
+    async def criar_rodada_garimpo(self, campos: dict) -> dict: ...
+    async def atualizar_rodada_garimpo(self, rodada_id: str, campos: dict) -> None: ...
+    async def garimpo_vistos(self, fonte: str, produto: str, ids: list[str]) -> set[str]: ...
+    async def marcar_vistos_garimpo(self, linhas: list[dict]) -> None: ...
+
 
 class RepoMemoria:
     """Implementação em memória, com o mesmo comportamento das restrições do banco."""
@@ -106,6 +130,9 @@ class RepoMemoria:
         self.usos: list[dict] = []
         self.operadores: set[str] = set()
         self.config: dict = dict(CONFIG_PADRAO)
+        self.garimpo: dict[str, dict] = {p: garimpo_padrao(p) for p in GARIMPO_PADRAO}
+        self.rodadas: list[dict] = []
+        self.vistos: dict[tuple[str, str, str], str] = {}
 
     # --- carga para testes -------------------------------------------------
     def nova_campanha(self, **campos) -> dict:
@@ -313,3 +340,44 @@ class RepoMemoria:
 
     async def custo_desde(self, desde):
         return sum(float(u["custo_usd"]) for u in self.usos if u["criado_em"] >= desde)
+
+    # --- garimpo ---------------------------------------------------------------
+    async def garimpo_config(self):
+        return [dict(g, estados=list(g["estados"]), termos=list(g["termos"])) for g in self.garimpo.values()]
+
+    async def garimpo_produto(self, produto):
+        g = self.garimpo.get(produto)
+        return dict(g, estados=list(g["estados"]), termos=list(g["termos"])) if g else None
+
+    async def salvar_garimpo(self, produto, campos):
+        self.garimpo[produto].update(campos, atualizado_em=_agora())
+        return await self.garimpo_produto(produto)
+
+    async def rodadas_garimpo_desde(self, desde):
+        return [dict(r) for r in self.rodadas if r["iniciada_em"] >= desde]
+
+    async def ultima_rodada_garimpo(self, produto):
+        doproduto = [r for r in self.rodadas if r["produto"] == produto]
+        return dict(max(doproduto, key=lambda r: r["iniciada_em"])) if doproduto else None
+
+    async def criar_rodada_garimpo(self, campos):
+        rodada = {
+            "id": str(uuid.uuid4()), "fonte": "google_maps", "origem": "agenda", "iniciada_em": _agora(),
+            "terminada_em": None, "buscas": 0, "encontradas": 0, "novos": 0, "repetidos": 0,
+            "sem_telefone": 0, "sem_whatsapp": 0, "optout": 0, "fora_do_perfil": 0, "custo_ia_usd": 0.0,
+            "erro": None, **campos,
+        }
+        self.rodadas.append(rodada)
+        return dict(rodada)
+
+    async def atualizar_rodada_garimpo(self, rodada_id, campos):
+        for r in self.rodadas:
+            if r["id"] == rodada_id:
+                r.update(campos)
+
+    async def garimpo_vistos(self, fonte, produto, ids):
+        return {i for i in ids if (fonte, i, produto) in self.vistos}
+
+    async def marcar_vistos_garimpo(self, linhas):
+        for l in linhas:
+            self.vistos[(l["fonte"], l["id_externo"], l["produto"])] = l["resultado"]

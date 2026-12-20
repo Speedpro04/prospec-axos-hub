@@ -33,6 +33,9 @@ Assim não tem CORS, e o backend nem precisa de domínio próprio.
    | `NUMEROS_PERMITIDOS` | o celular de teste, em `+55...` |
    | `NUMERO_AVISO_MARCOS` | o celular que recebe os avisos |
    | `WORKER_ATIVO` | `false` até testar a resposta da IA |
+   | `GOOGLE_PLACES_API_KEY` | chave do Google Cloud com a Places API (New); sem ela o garimpo fica parado |
+   | `GARIMPO_TETO_BUSCAS_MES` | `900` (buscas no Google por mês, somando os dois produtos) |
+   | `GARIMPO_HORA` | `7` (hora de Brasília em que a rodada do dia começa) |
 
    Sem `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `EVOLUTION_URL` e `EVOLUTION_API_KEY` o backend não sobe (de propósito).
 5. **Domínio**: não precisa. Se quiser um (por exemplo, para chamar `/simular`), a porta de destino é **8000**.

@@ -48,6 +48,23 @@ class Evolution:
             "estado": (dados.get("instance") or {}).get("state") or None,
         }
 
+    async def com_whatsapp(self, instancia: str, telefones: list[str]) -> dict[str, bool]:
+        """Pergunta à Evolution quais números têm WhatsApp (não envia nada). Devolve {e164: tem}."""
+        saida: dict[str, bool] = {}
+        for i in range(0, len(telefones), 50):
+            parte = telefones[i:i + 50]
+            r = await self._http.post(f"/chat/whatsappNumbers/{instancia}",
+                                      json={"numbers": [para_evolution(t) for t in parte]})
+            r.raise_for_status()
+            itens = r.json() or []
+            for posicao, item in enumerate(itens):
+                numero = normalizar(str(item.get("number") or ""))
+                if numero not in parte:  # a Evolution pode devolver o número sem o 9; vale a ordem do pedido
+                    numero = parte[posicao] if posicao < len(parte) and len(itens) == len(parte) else None
+                if numero:
+                    saida[numero] = bool(item.get("exists"))
+        return saida
+
     async def fechar(self) -> None:
         await self._http.aclose()
 

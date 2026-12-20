@@ -4,6 +4,7 @@ import {
   LogOut,
   Megaphone,
   MessagesSquare,
+  Pickaxe,
   Settings,
   ShieldCheck,
   TriangleAlert,
@@ -263,6 +264,7 @@ export function Layout() {
     { para: "/conversas", rotulo: "Conversas", Icone: MessagesSquare, contador: humanos.dados },
     { para: "/leads", rotulo: "Leads", Icone: Users },
     { para: "/campanhas", rotulo: "Campanhas", Icone: Megaphone },
+    { para: "/garimpo", rotulo: "Garimpo", Icone: Pickaxe },
   ];
 
   return (

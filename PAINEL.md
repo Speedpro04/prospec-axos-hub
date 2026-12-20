@@ -79,6 +79,7 @@ Dourado, verde e vermelho continuam os tokens da base.
 │   Conversas (3)                                                  │
 │   Leads   │                                                      │
 │   Campanhas                                                      │
+│   Garimpo │                                                      │
 │           │                                                      │
 │───────────│                                                      │
 │ ● Programa Atlas · conectado                                     │
@@ -96,7 +97,7 @@ Dourado, verde e vermelho continuam os tokens da base.
 - **Rodapé do menu**: um status por número de WhatsApp (Programa Atlas e Axos Relatórios); clicar leva a Verificações.
 
 ### Celular (< 768px)
-- O menu lateral vira **barra inferior** com 4 ícones: Medições, Conversas, Verificações, Mais (Leads, Campanhas e Configurações).
+- O menu lateral vira **barra inferior** com 4 ícones: Medições, Conversas, Verificações, Mais (Leads, Campanhas, Garimpo e Configurações).
 - Filtros num botão "Filtrar" que abre uma folha por baixo.
 - Conversas: primeiro a lista; ao tocar, o chat ocupa a tela inteira com o botão voltar.
 
@@ -312,6 +313,25 @@ Como funciona (20/12/2026):
 - **Opt-out**: lista com busca por número ou motivo e exportação em CSV (a lista filtrada). Mostra 50 por vez. Não dá para tirar ninguém pela tela.
 - **Conta**: trocar a senha pede a senha atual (conferida antes) e a nova duas vezes, com no mínimo 10 caracteres; vai direto ao Supabase Auth. Sair encerra a sessão. Na demonstração não há senha para trocar.
 - Avisos, Limites e IA salvam juntos pela barra "Mudanças não salvas" (Descartar e Salvar), com o mesmo aviso ao sair sem salvar das Campanhas. O backend confere tudo de novo e só grava o que mudou.
+
+### 4.7 Garimpo
+
+Construída em 20/12/2026, rota `/garimpo` (ícone de picareta no menu, depois de Campanhas). Regras do garimpeiro em `AGENT.md`, seção 12.
+
+- **Topo**: o que o garimpo faz em uma frase e o botão "Ver leads novos" (Leads filtrado por Novo).
+- **Resumo do servidor** (só leitura, `GET /api/garimpo/servidor`): buscas no Google no mês contra o teto, com barra; hora da rodada automática; e se o teto aguenta até o fim do mês com o que está ligado. Sem a `GOOGLE_PLACES_API_KEY`, o cartão fica com borda dourada e explica onde pôr a chave. Sem o backend, avisa que dá para editar mas não para rodar.
+- **Um cartão por produto**, com etiqueta Ligado, Desligado ou Rodando:
+  - **Rodar todo dia** (liga e desliga a rotina);
+  - **Campanha que recebe os leads**, só as do mesmo produto (as pausadas aparecem marcadas). O WhatsApp é conferido no número dessa campanha;
+  - **Estados**: os 27 em botões de liga e desliga, com os atalhos Todos, Litoral (os 17 com mar) e Limpar. O próximo estado da fila ganha um contorno dourado e aparece escrito embaixo;
+  - **Termos de busca**: um por linha, até 10, de 2 a 60 letras;
+  - **Buscas por dia**: 1 a 60, com as usadas hoje;
+  - **Rodar agora**: começa uma rodada em segundo plano no próximo estado. Fica desligado, com o motivo escrito, quando há mudança sem salvar, falta a chave, já está rodando ou as buscas do dia acabaram.
+  - Salvar e Descartar aparecem só com mudança. Para ligar, a tela exige campanha, estado e termo; o backend confere de novo.
+- **Rodadas recentes**: as 40 últimas, da mais nova para a mais antiga: quando (e se foi automática ou pelo painel), produto, estado, buscas, encontradas, **novos leads**, o que ficou de fora (fora do perfil, sem WhatsApp, sem telefone, já vistas, pediram para sair), custo da IA em reais e a situação (Terminada, Rodando, Com aviso, Falhou), com o motivo do aviso ou da falha.
+- Enquanto uma rodada corre, o resumo e o histórico se atualizam a cada 5 segundos.
+- Sair com mudança sem salvar pergunta antes, como em Campanhas.
+- Em Leads, a ficha mostra a origem "garimpo (Google Maps)".
 
 ## 5. Componentes
 

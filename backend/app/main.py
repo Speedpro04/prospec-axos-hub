@@ -20,6 +20,9 @@ Rotas:
 - GET  /api/whatsapp                  estado, número e perfil de cada instância usada nas campanhas (painel)
 - GET  /api/whatsapp/{inst}/estado    estado de uma instância (o painel consulta enquanto mostra o QR code)
 - POST /api/whatsapp/{inst}/conectar  QR code para reconectar um número desconectado (painel)
+- GET  /api/garimpo/servidor         chave do Google, teto do mês, próximo estado de cada produto (painel)
+- PATCH /api/garimpo/{produto}       liga, desliga e ajusta o garimpo do produto (painel)
+- POST /api/garimpo/{produto}/rodar  roda o garimpo agora, em segundo plano (painel)
 """
 
 from __future__ import annotations
@@ -38,6 +41,9 @@ from pydantic import BaseModel, Field
 from app.agente.nucleo import Agente
 from app.auth_painel import exigir_operador
 from app.config import Config, config
+from app.garimpo import painel as servico_garimpo
+from app.garimpo.avaliacao import Avaliador
+from app.garimpo.servico import Garimpeiro
 from app.horario import agora
 from app.logs import proteger_log_de_acesso
 from app.servicos.atendimento import Atendimento
@@ -65,13 +71,24 @@ def _criar_whatsapp(cfg: Config) -> ProviderProtegido:
     return ProviderProtegido(Evolution(cfg.evolution_url, cfg.evolution_api_key), cfg.modo_teste, cfg.permitidos)
 
 
+def _criar_garimpeiro(cfg: Config, repo, cliente_ia, whatsapp) -> Garimpeiro:
+    fonte = None
+    if cfg.google_places_api_key:
+        from app.garimpo.google import GooglePlaces
+
+        fonte = GooglePlaces(cfg.google_places_api_key)
+    return Garimpeiro(repo, fonte, Avaliador(cliente_ia, cfg.modelo), whatsapp, cfg.fuso,
+                      teto_mes=cfg.garimpo_teto_buscas_mes, hora=cfg.garimpo_hora)
+
+
 @asynccontextmanager
 async def ciclo(app: FastAPI):
     cfg = config()
     from app.repo_supabase import RepoSupabase
 
     repo = RepoSupabase(cfg.supabase_url, cfg.supabase_secret_key)
-    agente = Agente(AsyncAnthropic(), cfg.modelo, cfg.effort, cfg.max_voltas_ferramenta)
+    cliente_ia = AsyncAnthropic()
+    agente = Agente(cliente_ia, cfg.modelo, cfg.effort, cfg.max_voltas_ferramenta)
     atendimento = Atendimento(
         repo=repo, whatsapp=_criar_whatsapp(cfg), agente=agente, fuso=cfg.fuso,
         numero_aviso=cfg.numero_aviso_marcos, espera_seg=cfg.espera_agrupamento_seg,
@@ -84,12 +101,17 @@ async def ciclo(app: FastAPI):
     app.state.painel = AcoesPainel(repo, atendimento)
     if cfg.modo_teste:
         log.warning("MODO DE TESTE ligado: mensagens só saem para %s", sorted(cfg.permitidos) or "ninguém")
-    worker = None
+    app.state.garimpeiro = _criar_garimpeiro(cfg, repo, cliente_ia, atendimento.whatsapp)
+    tarefas = []
     if cfg.worker_ativo:
-        worker = asyncio.create_task(app.state.envio.rodar_sempre())
+        tarefas.append(asyncio.create_task(app.state.envio.rodar_sempre()))
+    if app.state.garimpeiro.fonte is not None:
+        tarefas.append(asyncio.create_task(app.state.garimpeiro.rodar_sempre()))
+    else:
+        log.info("Garimpo parado: falta GOOGLE_PLACES_API_KEY.")
     yield
-    if worker:
-        worker.cancel()
+    for tarefa in tarefas:
+        tarefa.cancel()
     await atendimento.aguardar_pendentes()
 
 
@@ -363,3 +385,40 @@ async def estado_whatsapp(instancia: str, request: Request) -> dict:
 async def conectar_whatsapp(instancia: str, request: Request) -> dict:
     estado = request.app.state
     return await _acao(servico_numeros.conectar(estado.repo, estado.atendimento.whatsapp, instancia))
+
+
+# --- garimpo -------------------------------------------------------------------
+Produto = Literal["programa_atlas", "axos_relatorios"]
+
+
+class EdicaoGarimpo(BaseModel):
+    ativo: bool | None = None
+    campanha_id: str | None = None
+    estados: list[str] | None = Field(default=None, max_length=27)
+    termos: list[str] | None = Field(default=None, max_length=20)
+    buscas_por_dia: int | None = Field(default=None, ge=1, le=60)
+
+
+@app.get("/api/garimpo/servidor", dependencies=[Depends(exigir_operador)])
+async def garimpo_servidor(request: Request) -> dict:
+    return await servico_garimpo.servidor(request.app.state.garimpeiro)
+
+
+@app.patch("/api/garimpo/{produto}")
+async def editar_garimpo(produto: Produto, pedido: EdicaoGarimpo, request: Request,
+                         quem: str = Depends(exigir_operador)) -> dict:
+    resultado = await _acao(servico_garimpo.editar(
+        request.app.state.repo, produto, pedido.model_dump(exclude_unset=True), quem))
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in resultado.items()}
+
+
+@app.post("/api/garimpo/{produto}/rodar", dependencies=[Depends(exigir_operador)])
+async def rodar_garimpo(produto: Produto, request: Request) -> dict:
+    garimpeiro = request.app.state.garimpeiro
+    preparo = await _acao(_preparar_garimpo(garimpeiro, produto))
+    garimpeiro.iniciar(preparo["preparo"])
+    return {"iniciada": True, "uf": preparo["preparo"].uf, "limite": preparo["preparo"].limite}
+
+
+async def _preparar_garimpo(garimpeiro: Garimpeiro, produto: str) -> dict:
+    return {"preparo": await garimpeiro.preparar(produto, "painel")}
