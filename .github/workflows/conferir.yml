@@ -1,5 +1,5 @@
-# Confere cada push: testes do backend e do painel, build das duas imagens Docker
-# e um teste rápido com os containers no ar. Não publica imagem nem faz deploy.
+# Confere cada push: testes do backend e do painel, build da imagem Docker da raiz
+# (a do EasyPanel) e um teste rápido com o container no ar. Não publica imagem nem faz deploy.
 name: Conferir
 
 on:
@@ -43,41 +43,36 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  imagens:
-    name: Imagens Docker
+  imagem:
+    name: Imagem Docker (um serviço só, a do EasyPanel)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Build do backend
-        run: docker build -t prospector-backend backend
-      - name: Build do painel
-        # Valores de exemplo: o build só precisa que existam.
+      - name: Build da imagem da raiz
+        # Valores de exemplo: o build das telas só precisa que existam.
         run: >-
-          docker build -t prospector-painel
+          docker build -t prospector
           --build-arg VITE_SUPABASE_URL=https://exemplo.supabase.co
           --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_exemplo
-          frontend
-      - name: Subir os dois e conferir
+          .
+      - name: Subir e conferir
         run: |
-          docker network create prospector
-          docker run -d --name backend --network prospector \
+          docker run -d --name prospector -p 8000:8000 \
             -e SUPABASE_URL=https://exemplo.supabase.co \
             -e SUPABASE_SECRET_KEY=sb_secret_exemplo \
             -e ANTHROPIC_API_KEY=exemplo \
             -e EVOLUTION_URL=https://evolution.exemplo.com \
             -e EVOLUTION_API_KEY=exemplo \
             -e WORKER_ATIVO=false \
-            prospector-backend
-          docker run -d --name painel --network prospector \
-            -e BACKEND_URL=http://backend:8000 -p 8080:80 prospector-painel
-          for i in $(seq 1 30); do curl -fsS http://localhost:8080/saude && break; sleep 2; done
-          curl -fsS http://localhost:8080/saude | grep -q '"ok":true'
-          curl -fsS http://localhost:8080/ | grep -q "<title>Prospector Axos</title>"
-          curl -fsS http://localhost:8080/campanhas | grep -q "<title>Prospector Axos</title>"
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/verificacoes)" = "401"
-          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8080/webhook/evolution/errado)" != "502"
+            -e GARIMPO_CNPJ_AUTOMATICO=false \
+            prospector
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/saude && break; sleep 2; done
+          curl -fsS http://localhost:8000/saude | grep -q '"ok":true'
+          curl -fsS http://localhost:8000/ | grep -q "<title>Prospector Axos</title>"
+          curl -fsS http://localhost:8000/campanhas | grep -q "<title>Prospector Axos</title>"
+          curl -fsS -o /dev/null http://localhost:8000/favicon.svg
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8000/api/verificacoes)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8000/webhook/evolution/errado)" = "401"
       - name: Logs se falhar
         if: failure()
-        run: |
-          docker logs backend || true
-          docker logs painel || true
+        run: docker logs prospector || true

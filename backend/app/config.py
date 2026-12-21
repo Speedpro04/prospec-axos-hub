@@ -35,6 +35,9 @@ class Config(BaseSettings):
 
     # Painel e ferramentas internas
     admin_token: str = ""
+    # Pasta com as telas do painel já montadas (Vite). No Docker da raiz: /app/painel.
+    # Vazio: o backend só responde a API (no computador, o painel roda pelo Vite).
+    painel_dir: str = ""
 
     # Garimpeiro de leads. Fonte Google Maps: sem chave, só ela fica parada.
     google_places_api_key: str = ""

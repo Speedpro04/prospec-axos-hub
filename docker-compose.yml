@@ -1,27 +1,19 @@
-# Teste local das duas imagens, igual ao que roda no EasyPanel (precisa do Docker instalado).
-# Painel em http://localhost:8080. As variáveis do build do painel vêm do frontend/.env.local:
+# Teste local da imagem, igual à que roda no EasyPanel (precisa do Docker instalado).
+# Abre em http://localhost:8000. As variáveis do build das telas vêm do frontend/.env.local:
 #
 #   docker compose --env-file frontend/.env.local up --build
 #
 # O backend lê o backend/.env. Nada disso vai para o git.
 
 services:
-  backend:
-    build: ./backend
-    env_file: ./backend/.env
-    restart: unless-stopped
-
-  painel:
+  prospector:
     build:
-      context: ./frontend
+      context: .
       args:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
         VITE_COTACAO_DOLAR: ${VITE_COTACAO_DOLAR:-5.50}
-    environment:
-      BACKEND_URL: http://backend:8000
+    env_file: ./backend/.env
     ports:
-      - "8080:80"
-    depends_on:
-      - backend
+      - "8000:8000"
     restart: unless-stopped

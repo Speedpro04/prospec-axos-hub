@@ -2,6 +2,7 @@
 
 Rotas:
 - GET  /saude                         verificação do EasyPanel
+- GET  /                               telas do painel (com PAINEL_DIR, no Docker da raiz)
 - POST /webhook/evolution/{token}     mensagens da Evolution API
 - POST /simular                       conversa de teste com o agente, sem WhatsApp e sem gravar nada
 - GET  /api/verificacoes              checagens do sistema e dos números (painel, usuário operador)
@@ -36,11 +37,13 @@ import hmac
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import unquote
 
 from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.agente.nucleo import Agente
@@ -147,6 +150,21 @@ async def ciclo(app: FastAPI):
 
 app = FastAPI(title="Prospector Axos", lifespan=ciclo)
 
+CABECALHOS_SEGURANCA = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+@app.middleware("http")
+async def cabecalhos_de_seguranca(request: Request, call_next):
+    resposta = await call_next(request)
+    for nome, valor in CABECALHOS_SEGURANCA.items():
+        resposta.headers.setdefault(nome, valor)
+    return resposta
+
 
 def _exigir_admin(x_admin_token: str = Header(default="")) -> None:
     esperado = config().admin_token
@@ -156,7 +174,8 @@ def _exigir_admin(x_admin_token: str = Header(default="")) -> None:
 
 @app.get("/saude")
 async def saude(request: Request) -> dict:
-    return {"ok": True, "modo_teste": config().modo_teste, "estado": request.app.state.estado.tipo}
+    estado = getattr(request.app.state, "estado", None)
+    return {"ok": True, "modo_teste": config().modo_teste, "estado": estado.tipo if estado else "desconhecido"}
 
 
 @app.post("/webhook/evolution/{token}")
@@ -511,3 +530,31 @@ async def rodar_garimpo(produto: Produto, request: Request) -> dict:
 
 async def _preparar_garimpo(garimpeiro: Garimpeiro, produto: str) -> dict:
     return {"preparo": await garimpeiro.preparar(produto, "painel")}
+
+
+# --- telas do painel (Docker da raiz: um serviço só) --------------------------------
+ROTAS_DA_API = ("api/", "webhook/", "simular", "saude")
+
+
+@app.get("/{caminho:path}", include_in_schema=False)
+async def painel(caminho: str) -> FileResponse:
+    """Entrega as telas do painel. Rotas do React (/leads, /campanhas...) caem no index.html.
+
+    Fica por último: as rotas da API acima têm prioridade.
+    """
+    pasta = config().painel_dir
+    if not pasta or caminho.startswith(ROTAS_DA_API):
+        raise HTTPException(status_code=404, detail="Não encontrado.")
+    raiz = Path(pasta).resolve()
+    if caminho:
+        alvo = (raiz / caminho).resolve()
+        if alvo.is_file() and raiz in alvo.parents:
+            # arquivos com hash no nome (assets/) podem ficar em cache por um ano
+            cache = "public, max-age=31536000, immutable" if caminho.startswith("assets/") else "no-cache"
+            return FileResponse(alvo, headers={"Cache-Control": cache})
+        if caminho.startswith("assets/"):
+            raise HTTPException(status_code=404, detail="Não encontrado.")
+    indice = raiz / "index.html"
+    if not indice.is_file():
+        raise HTTPException(status_code=404, detail="Não encontrado.")
+    return FileResponse(indice, headers={"Cache-Control": "no-cache"})
