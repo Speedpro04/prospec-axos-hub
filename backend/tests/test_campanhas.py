@@ -42,7 +42,7 @@ async def test_criar_nasce_desligada_com_aquecimento():
     ({"followup_dias": [5, 2]}, "lembretes"),
     ({"followup_dias": [2, 40]}, "lembretes"),
     ({"dias_semana": []}, "dia da semana"),
-    ({"instancia_evolution": "com espaço"}, "sem espaços"),
+    ({"instancia_evolution": "com/barra"}, "nome exato"),
     ({"site_url": "yachtsatlas.online"}, "https://"),
 ])
 async def test_criar_recusa_o_que_nao_fecha(mudanca, trecho):

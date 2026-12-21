@@ -18,7 +18,8 @@ from app.repo import Repo
 from app.servicos.painel import AcaoNegada, NaoEncontrado
 
 NOMES_PRODUTO = {"programa_atlas": "Programa Atlas", "axos_relatorios": "Axos Relatórios"}
-_INSTANCIA = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
+# Nome exato da instância na Evolution. Aceita espaço e "|" (ex.: "Marcos | PROGRAMA ATLAS", 21/12/2026).
+_INSTANCIA = re.compile(r"^[A-Za-z0-9_.| -]{1,100}$")
 
 PADRAO = {
     "nome_atendente": "Marcos",
@@ -77,8 +78,9 @@ def validar(c: dict) -> None:
         raise AcaoNegada("O site precisa começar com https://.")
     if len(c.get("roteiro") or "") > 20000:
         raise AcaoNegada("O roteiro passa de 20.000 caracteres. Deixe só o que a IA precisa saber.")
-    if not _INSTANCIA.match(c.get("instancia_evolution") or ""):
-        raise AcaoNegada("Escreva o nome da instância da Evolution, sem espaços (letras, números, -, _ e .).")
+    nome_instancia = c.get("instancia_evolution") or ""
+    if not _INSTANCIA.match(nome_instancia) or nome_instancia != nome_instancia.strip():
+        raise AcaoNegada("Escreva o nome exato da instância da Evolution (letras, números, espaço, |, -, _ e .).")
     if not 1 <= int(c["limite_diario"]) <= TETO:
         raise AcaoNegada(f"O limite diário vai de 1 a {TETO} envios por número.")
 

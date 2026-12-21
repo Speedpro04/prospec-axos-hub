@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import httpx
 
 from app.telefone import normalizar, para_evolution
 from app.whatsapp.base import MensagemRecebida
+
+
+def _caminho(instancia: str) -> str:
+    """Nome da instância no endereço: espaço e "|" codificados (ex.: "Marcos | PROGRAMA ATLAS")."""
+    return quote(instancia, safe="")
 
 
 class Evolution:
@@ -17,7 +24,7 @@ class Evolution:
     async def enviar_texto(self, instancia: str, telefone: str, texto: str, digitando_ms: int = 0) -> str | None:
         # `delay` faz a Evolution mostrar "digitando..." antes de enviar.
         corpo = {"number": para_evolution(telefone), "text": texto, "delay": max(0, digitando_ms)}
-        r = await self._http.post(f"/message/sendText/{instancia}", json=corpo)
+        r = await self._http.post(f"/message/sendText/{_caminho(instancia)}", json=corpo)
         r.raise_for_status()
         return (r.json().get("key") or {}).get("id")
 
@@ -26,18 +33,18 @@ class Evolution:
         """Arquivo por link (a Evolution baixa). Áudio vai como mensagem de voz; o resto, como mídia."""
         numero = para_evolution(telefone)
         if tipo == "audio":
-            r = await self._http.post(f"/message/sendWhatsAppAudio/{instancia}",
+            r = await self._http.post(f"/message/sendWhatsAppAudio/{_caminho(instancia)}",
                                       json={"number": numero, "audio": url, "delay": 1500})
         else:
             corpo = {"number": numero, "mediatype": {"imagem": "image", "video": "video"}.get(tipo, "document"),
                      "mimetype": mime, "media": url, "fileName": nome_arquivo, "delay": 1500}
-            r = await self._http.post(f"/message/sendMedia/{instancia}", json=corpo)
+            r = await self._http.post(f"/message/sendMedia/{_caminho(instancia)}", json=corpo)
         r.raise_for_status()
         return (r.json().get("key") or {}).get("id")
 
     async def estado_conexao(self, instancia: str) -> str:
         """Estado da instância na Evolution: "open", "connecting" ou "close"."""
-        r = await self._http.get(f"/instance/connectionState/{instancia}")
+        r = await self._http.get(f"/instance/connectionState/{_caminho(instancia)}")
         r.raise_for_status()
         return str((r.json().get("instance") or {}).get("state") or "")
 
@@ -53,7 +60,7 @@ class Evolution:
 
     async def conectar(self, instancia: str) -> dict:
         """Pede um QR code novo para reconectar o número. Já conectada, a Evolution devolve o estado."""
-        r = await self._http.get(f"/instance/connect/{instancia}")
+        r = await self._http.get(f"/instance/connect/{_caminho(instancia)}")
         r.raise_for_status()
         dados = r.json()
         return {
@@ -67,7 +74,7 @@ class Evolution:
         saida: dict[str, bool] = {}
         for i in range(0, len(telefones), 50):
             parte = telefones[i:i + 50]
-            r = await self._http.post(f"/chat/whatsappNumbers/{instancia}",
+            r = await self._http.post(f"/chat/whatsappNumbers/{_caminho(instancia)}",
                                       json={"numbers": [para_evolution(t) for t in parte]})
             r.raise_for_status()
             itens = r.json() or []

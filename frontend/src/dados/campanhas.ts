@@ -274,8 +274,8 @@ export function validar(f: Formulario): Erros {
   if (!f.nome_atendente.trim()) e.nome_atendente = "Diga quem assina as mensagens.";
   if (!f.objetivo.trim()) e.objetivo = "Escreva o objetivo da conversa.";
   if (f.site_url.trim() && !/^https?:\/\/\S+$/.test(f.site_url.trim())) e.site_url = "O site precisa começar com https://.";
-  if (!/^[A-Za-z0-9_.-]{1,100}$/.test(f.instancia_evolution.trim()))
-    e.instancia_evolution = "Nome da instância sem espaços (letras, números, -, _ e .).";
+  if (!/^[A-Za-z0-9_.| -]{1,100}$/.test(f.instancia_evolution.trim()))
+    e.instancia_evolution = "Nome exato da instância na Evolution (letras, números, espaço, |, -, _ e .).";
   if (f.roteiro.length > LIMITE_ROTEIRO) e.roteiro = `O roteiro passa de ${LIMITE_ROTEIRO.toLocaleString("pt-BR")} caracteres.`;
   if (!Number.isInteger(f.limite_diario) || f.limite_diario < 1 || f.limite_diario > TETO)
     e.limite_diario = `De 1 a ${TETO} envios por dia.`;
