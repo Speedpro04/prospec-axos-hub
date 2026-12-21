@@ -169,7 +169,7 @@ Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos 
 1. O webhook da Evolution detecta o áudio do lead.
 2. Transcrição do áudio para texto. O PDF não diz qual serviço: **a definir** (uma opção é o Speech to Text do próprio ElevenLabs).
 3. O agente gera a resposta com as regras normais, mais a instrução de áudio abaixo.
-4. ElevenLabs, modelo Eleven Multilingual v2, com a voz clonada do Marcos. Muda só o `voice_settings`: mais calmo, pausado e executivo no Programa Atlas; direto, firme e técnico no Axos Relatórios.
+4. ElevenLabs, modelo **v4** (decisão do Marcos de 21/12/2026; antes era o Multilingual v2, que fica como plano B se a voz clonada soar pior no v4), com a voz clonada do Marcos. Muda só o `voice_settings`: mais calmo, pausado e executivo no Programa Atlas; direto, firme e técnico no Axos Relatórios.
 5. FFmpeg converte para Ogg Opus, o formato de mensagem de voz do WhatsApp.
 6. A Evolution envia como mensagem de voz.
 
