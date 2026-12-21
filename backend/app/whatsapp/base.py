@@ -116,6 +116,16 @@ class ProviderProtegido:
             await self._estado.guardar(_chave_id(msg_id), "1", self._janela)
         return msg_id
 
+    async def marcar_lidas(self, instancia: str, telefone: str, ids: list[str]) -> None:
+        """Tracinhos azuis. No modo de teste, só para os números permitidos. Falha não atrapalha a resposta."""
+        marcar = getattr(self._real, "marcar_lidas", None)
+        if not ids or marcar is None or not self.pode_enviar(telefone):
+            return
+        try:
+            await marcar(instancia, telefone, ids)
+        except Exception:
+            log.warning("Não deu para marcar como lidas as mensagens de %s.", telefone, exc_info=True)
+
     async def eh_eco(self, msg: MensagemRecebida) -> bool:
         """True se a mensagem `fromMe` foi enviada pelo próprio sistema."""
         if msg.evolution_id and await self._estado.ler(_chave_id(msg.evolution_id)):

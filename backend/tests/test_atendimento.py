@@ -1,0 +1,25 @@
+
+
+def test_tempo_digitando_fica_entre_4_e_15_segundos():
+    from app.servicos.atendimento import tempo_digitando_ms
+    assert all(tempo_digitando_ms("Oi") == 4000 for _ in range(20))
+    assert all(tempo_digitando_ms("x" * 2000) == 15000 for _ in range(20))
+    medios = [tempo_digitando_ms("x" * 120) for _ in range(50)]
+    assert all(4000 <= t <= 15000 for t in medios) and len(set(medios)) > 1
+
+
+async def test_protegido_marca_lidas_so_para_permitidos():
+    from app.whatsapp.base import ProviderProtegido
+
+    class Real:
+        def __init__(self):
+            self.lidas = []
+
+        async def marcar_lidas(self, instancia, telefone, ids):
+            self.lidas.append((telefone, ids))
+
+    real = Real()
+    p = ProviderProtegido(real, modo_teste=True, permitidos={"+5512978138934"})
+    await p.marcar_lidas("inst", "+5512978138934", ["A1"])
+    await p.marcar_lidas("inst", "+5511999990000", ["B1"])
+    assert real.lidas == [("+5512978138934", ["A1"])]

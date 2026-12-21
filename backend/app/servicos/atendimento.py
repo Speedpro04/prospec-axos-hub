@@ -47,9 +47,15 @@ def eh_optout(texto: str) -> bool:
     return _normalizar(texto) in PALAVRAS_OPTOUT
 
 
+DIGITANDO_MS_POR_CARACTERE = 70   # ritmo de quem digita no celular (Marcos, 21/12/2026: "sensação que estou digitando")
+DIGITANDO_MIN_MS = 4000
+DIGITANDO_MAX_MS = 15000          # abaixo do tempo limite da chamada à Evolution
+
+
 def tempo_digitando_ms(texto: str) -> int:
-    """De 2 a 6 segundos, proporcional ao tamanho."""
-    return int(min(6000, max(2000, len(texto) * 45)))
+    """Quanto tempo o "digitando..." aparece antes da mensagem: de 4 a 15 segundos, pelo tamanho, com variação."""
+    base = len(texto) * DIGITANDO_MS_POR_CARACTERE * random.uniform(0.85, 1.15)
+    return int(min(DIGITANDO_MAX_MS, max(DIGITANDO_MIN_MS, base)))
 
 
 def _agora_utc() -> datetime:
@@ -325,6 +331,12 @@ class Atendimento:
                 await avisar(f"Conversa com {lead['telefone']} passou do limite de respostas da IA e está com você.")
                 await self.repo.marcar_processadas(ids)
                 return
+
+            # Lê antes de responder, como uma pessoa: tracinhos azuis, depois "digitando...".
+            marcar_lidas = getattr(self.whatsapp, "marcar_lidas", None)
+            if marcar_lidas:
+                await marcar_lidas(instancia, lead["telefone"],
+                                   [m["evolution_id"] for m in pendentes if m.get("evolution_id")])
 
             historico = await self.repo.historico(conversa_id, self.max_historico)
             midias = await self.repo.midias(campanha["id"])
