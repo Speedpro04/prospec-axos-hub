@@ -4,4 +4,5 @@ anthropic==2.23.0
 httpx==0.28.1
 supabase==2.34.3
 pydantic-settings==2.16.4
+redis==8.2.1
 tzdata

@@ -113,6 +113,7 @@ class Garimpeiro:
         self.hora = hora
         self.rodando: set[str] = set()
         self._tarefas: set[asyncio.Task] = set()
+        self.lider = None  # app.estado.Lider: com ele, só a cópia líder roda a agenda diária
 
     # --- limites e estado ----------------------------------------------------
     async def usados(self, momento: datetime) -> tuple[dict[str, dict[str, int]], int]:
@@ -237,6 +238,9 @@ class Garimpeiro:
             except Exception:
                 log.exception("Erro ao completar a tabela de atividades")
         while True:
+            if self.lider is not None and not self.lider.ativo:
+                await asyncio.sleep(60)  # outra cópia do backend cuida da agenda; confere de novo daqui a 1 min
+                continue
             try:
                 if self.cnpj is not None:
                     motivo = await self.cnpj.verificar(await self.repo.garimpo_config())

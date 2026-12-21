@@ -170,6 +170,7 @@ export function verificacoesDemo(agora = new Date()): Verificacoes {
     gerado_em: agora.toISOString(),
     sistema: [
       ok("backend", "Backend", "Respondendo. Ligado às 08:02."),
+      ok("redis", "Redis", "Conectado. Esta cópia do backend roda o worker."),
       ok("worker", "Worker de envio", "Rodando. Última rodada agora há pouco."),
       ok("banco", "Banco de dados", "Consultado agora."),
       ok("ia", "IA", "claude-haiku-5-5. Última resposta há 12 min."),

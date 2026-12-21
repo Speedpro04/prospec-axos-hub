@@ -16,6 +16,7 @@ Agente de prospecção por WhatsApp com Claude Haiku 5.5 para o **Yachts Atlas**
 - **IA**: `claude-haiku-5-5` (regras em `AGENT.md`, seção 1). Consultar a skill `claude-api` antes de escrever código com a API.
 - **WhatsApp**: Evolution API (instância existente do Atlas). A camada de provider deve ser trocável (`WHATSAPP_PROVIDER=evolution`).
 - **Banco**: Supabase, projeto `itcvtrmyoaayukgcogjh`, com RLS em todas as tabelas.
+- **Estado compartilhado**: Redis (`REDIS_URL`; serviço no EasyPanel, Redis do Windows no desenvolvimento). Código em `backend/app/estado.py`.
 - **Frontend**: React 19 + TypeScript + Vite + Tailwind 4 + supabase-js.
 
 ## Estrutura planejada

@@ -87,7 +87,7 @@ O agente **não** tem ferramenta de enviar mensagem: o texto final da resposta �
 
 1. O webhook recebe a mensagem e a grava em `mensagens` (idempotente pelo `evolution_id`).
 2. Se a conversa está em `humano` ou `pausada`, ou se o telefone está em opt-out: **para aqui**.
-3. Espera 8 s para agrupar mensagens seguidas do lead.
+3. Espera 8 s para agrupar mensagens seguidas do lead (a agenda fica no Redis: reiniciar o backend não perde a resposta).
 4. Monta a requisição:
    - `tools` = lista fixa da seção 4 e `system` = regras fixas (seção 2) + playbook da campanha → **cache** (breakpoint no fim desse bloco);
    - um segundo bloco de `system`, depois do breakpoint, com os dados variáveis (nome, empresa, status, data e hora atual);

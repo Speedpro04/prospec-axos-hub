@@ -26,7 +26,7 @@ def ambiente(whatsapp=None, **campos) -> Ambiente:
         whatsapp=whatsapp or WhatsAppFalso({"atlas": "open", "axos": "open"}),
         modelo="claude-haiku-5-5", modo_teste=True, total_permitidos=2, worker_ativo=True,
         ultima_rodada=AGORA - timedelta(seconds=40), ultimo_webhook={"atlas": AGORA - timedelta(minutes=3)},
-        ligado_em=AGORA - timedelta(hours=1), fuso="America/Sao_Paulo",
+        ligado_em=AGORA - timedelta(hours=1), fuso="America/Sao_Paulo", estado="redis",
     )
     base.update(campos)
     return Ambiente(**base)
@@ -52,7 +52,8 @@ async def test_tudo_em_ordem():
     r = await verificar(repo, ambiente(), AGORA)
 
     sistema = por_id(r["sistema"])
-    assert [i["id"] for i in r["sistema"]] == ["backend", "worker", "banco", "ia", "modo_teste"]
+    assert [i["id"] for i in r["sistema"]] == ["backend", "redis", "worker", "banco", "ia", "modo_teste"]
+    assert sistema["redis"]["estado"] == "ok" and "Esta cópia do backend roda o worker" in sistema["redis"]["detalhe"]
     assert sistema["worker"]["estado"] == "ok"
     assert sistema["modo_teste"]["estado"] == "ok" and "2 números liberados" in sistema["modo_teste"]["detalhe"]
     assert sistema["ia"]["estado"] == "info"  # nenhuma chamada registrada ainda
@@ -169,3 +170,14 @@ async def test_banco_fora_do_ar():
     r = await verificar(RepoQuebrado(), ambiente(), AGORA)
     assert por_id(r["sistema"])["banco"]["estado"] == "falha"
     assert r["numeros"] == []
+
+
+@pytest.mark.asyncio
+async def test_redis_fora_e_sem_redis():
+    repo, _, _ = repo_com_campanhas()
+    fora = por_id((await verificar(repo, ambiente(estado_erro="ConnectionError"), AGORA))["sistema"])["redis"]
+    assert fora["estado"] == "falha" and "ConnectionError" in fora["detalhe"]
+    outra = por_id((await verificar(repo, ambiente(lider=False), AGORA))["sistema"])["redis"]
+    assert outra["estado"] == "ok" and "Outra cópia" in outra["detalhe"]
+    sem = por_id((await verificar(repo, ambiente(estado="memoria"), AGORA))["sistema"])["redis"]
+    assert sem["estado"] == "atencao" and "REDIS_URL" in sem["detalhe"]

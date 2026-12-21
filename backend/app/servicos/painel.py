@@ -49,7 +49,7 @@ class AcoesPainel:
 
     async def assumir(self, conversa_id: str) -> None:
         conversa, lead = await self._conversa_e_lead(conversa_id)
-        self.atendimento.cancelar(conversa_id)
+        await self.atendimento.cancelar(conversa_id)
         if conversa["modo"] == "humano":
             return
         await self.repo.atualizar_conversa(conversa_id, modo="humano")
@@ -65,11 +65,11 @@ class AcoesPainel:
         await self.repo.atualizar_conversa(conversa_id, modo="ia", respostas_ia=0)
         await self.repo.registrar_evento(lead["id"], "devolvida_ia", {})
         if await self.repo.pendentes(conversa_id):
-            self.atendimento.agendar(conversa_id)
+            await self.atendimento.agendar(conversa_id)
 
     async def pausar(self, conversa_id: str) -> None:
         conversa, lead = await self._conversa_e_lead(conversa_id)
-        self.atendimento.cancelar(conversa_id)
+        await self.atendimento.cancelar(conversa_id)
         if conversa["modo"] == "pausada":
             return
         await self.repo.atualizar_conversa(conversa_id, modo="pausada")

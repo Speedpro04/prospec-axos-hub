@@ -24,6 +24,10 @@ class Config(BaseSettings):
     evolution_api_key: str = ""
     webhook_token: str = Field(default="", description="Segredo na URL do webhook")
 
+    # Redis: agenda das respostas, travas, eco e liderança do worker (app/estado.py).
+    # Vazio: fica tudo na memória, e só pode haver uma cópia do backend.
+    redis_url: str = ""
+
     # Segurança de teste: com modo_teste ligado, só sai mensagem para os números permitidos.
     modo_teste: bool = True
     numeros_permitidos: str = ""  # lista separada por vírgula, em E.164

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
-import time
 from dataclasses import dataclass
 from typing import Protocol
+
+from app.estado import Estado, EstadoMemoria
 
 log = logging.getLogger(__name__)
 
@@ -52,13 +54,14 @@ class ProviderProtegido:
       das mensagens do sistema e não confundir com o Marcos respondendo pelo celular.
     """
 
-    def __init__(self, real: Provider, modo_teste: bool, permitidos: set[str], janela_eco_seg: int = 120) -> None:
+    def __init__(self, real: Provider, modo_teste: bool, permitidos: set[str], janela_eco_seg: int = 120,
+                 estado: Estado | None = None) -> None:
         self._real = real
         self._modo_teste = modo_teste
         self._permitidos = permitidos
         self._janela = janela_eco_seg
-        self._enviados: dict[tuple[str, str], float] = {}
-        self._ids: dict[str, float] = {}
+        # no estado compartilhado (Redis): o eco pode chegar em outra cópia do backend ou depois de reiniciar
+        self._estado: Estado = estado or EstadoMemoria()
 
     async def estado_conexao(self, instancia: str) -> str:
         consulta = getattr(self._real, "estado_conexao", None)
@@ -95,12 +98,10 @@ class ProviderProtegido:
         if not self.pode_enviar(telefone):
             log.warning("Modo de teste: envio para %s bloqueado (fora da lista de permitidos).", telefone)
             raise EnvioBloqueado(telefone)
-        self._limpar()
-        agora = time.monotonic()
-        self._enviados[(telefone, texto.strip())] = agora
+        await self._estado.guardar(_chave_texto(telefone, texto), "1", self._janela)
         msg_id = await self._real.enviar_texto(instancia, telefone, texto, digitando_ms)
         if msg_id:
-            self._ids[msg_id] = agora
+            await self._estado.guardar(_chave_id(msg_id), "1", self._janela)
         return msg_id
 
     async def enviar_midia(self, instancia: str, telefone: str, tipo: str, url: str, nome_arquivo: str,
@@ -108,23 +109,23 @@ class ProviderProtegido:
         if not self.pode_enviar(telefone):
             log.warning("Modo de teste: envio de arquivo para %s bloqueado (fora da lista de permitidos).", telefone)
             raise EnvioBloqueado(telefone)
-        self._limpar()
-        agora = time.monotonic()
         # o eco pode chegar antes da resposta da Evolution: guarda o texto que o webhook vai mostrar
-        self._enviados[(telefone, ECO_MIDIA[tipo])] = agora
+        await self._estado.guardar(_chave_texto(telefone, ECO_MIDIA[tipo]), "1", self._janela)
         msg_id = await self._real.enviar_midia(instancia, telefone, tipo, url, nome_arquivo, mime)
         if msg_id:
-            self._ids[msg_id] = agora
+            await self._estado.guardar(_chave_id(msg_id), "1", self._janela)
         return msg_id
 
-    def eh_eco(self, msg: MensagemRecebida) -> bool:
+    async def eh_eco(self, msg: MensagemRecebida) -> bool:
         """True se a mensagem `fromMe` foi enviada pelo próprio sistema."""
-        self._limpar()
-        if msg.evolution_id in self._ids:
+        if msg.evolution_id and await self._estado.ler(_chave_id(msg.evolution_id)):
             return True
-        return (msg.telefone, msg.texto.strip()) in self._enviados
+        return await self._estado.ler(_chave_texto(msg.telefone, msg.texto)) is not None
 
-    def _limpar(self) -> None:
-        limite = time.monotonic() - self._janela
-        self._enviados = {k: t for k, t in self._enviados.items() if t >= limite}
-        self._ids = {k: t for k, t in self._ids.items() if t >= limite}
+
+def _chave_texto(telefone: str, texto: str) -> str:
+    return "eco:" + telefone + ":" + hashlib.sha1(texto.strip().encode()).hexdigest()
+
+
+def _chave_id(evolution_id: str) -> str:
+    return "eco_id:" + evolution_id

@@ -36,6 +36,9 @@ class Ambiente:
     ultimo_webhook: Mapping[str, datetime]  # por instância, desde que o backend ligou
     ligado_em: datetime
     fuso: str
+    estado: str = "memoria"          # "redis" ou "memoria" (sem REDIS_URL)
+    estado_erro: str | None = None   # o Redis não respondeu agora
+    lider: bool = True               # esta cópia roda o worker
 
 
 def _item(id_: str, titulo: str, estado: str, detalhe: str, acao: tuple[str, str] | None = None) -> dict:
@@ -69,6 +72,7 @@ async def verificar(repo: Repo, amb: Ambiente, agora: datetime | None = None) ->
     agora = agora or datetime.now(timezone.utc)
     sistema = [
         _item("backend", "Backend", OK, f"Respondendo. Ligado às {_hora(amb.ligado_em, amb.fuso)}."),
+        _redis(amb),
         _worker(amb, agora),
     ]
     try:
@@ -88,6 +92,19 @@ async def verificar(repo: Repo, amb: Ambiente, agora: datetime | None = None) ->
     for produto, nome in PRODUTOS:
         numeros.append(await _numero(repo, amb, produto, nome, campanhas, eventos, pausas, agora))
     return {"gerado_em": agora.isoformat(), "sistema": sistema, "numeros": numeros}
+
+
+def _redis(amb: Ambiente) -> dict:
+    titulo = "Redis"
+    if amb.estado != "redis":
+        return _item("redis", titulo, ATENCAO,
+                     "Sem REDIS_URL: a espera das mensagens, as travas e o eco ficam na memória. "
+                     "Rode uma cópia só do backend e evite reiniciar com conversa em andamento.")
+    if amb.estado_erro:
+        return _item("redis", titulo, FALHA,
+                     f"Sem conexão ({amb.estado_erro}). As respostas da IA e o worker ficam parados até voltar.")
+    quem = "Esta cópia do backend roda o worker." if amb.lider else "Outra cópia do backend roda o worker."
+    return _item("redis", titulo, OK, f"Conectado. {quem}")
 
 
 def _worker(amb: Ambiente, agora: datetime) -> dict:

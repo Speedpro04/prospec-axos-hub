@@ -8,6 +8,10 @@ A cada rodada, para cada campanha ativa:
 - para de abordar quando os números juntos chegam ao teto do dia (Configurações);
 - a cada 5 minutos confere se os números estão conectados (avisa o Marcos pelo outro número);
 - a cada 15 minutos confere o gasto do mês com IA contra o alerta das Configurações.
+
+Só a cópia do backend que é líder (trava no Redis) roda o worker. O próximo envio liberado de
+cada campanha e a hora da última rodada ficam no estado compartilhado: reiniciar não encurta o
+intervalo entre envios, e a tela de Verificações vê a rodada de qualquer cópia.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from app.agente.nucleo import Agente
+from app.estado import Estado, EstadoMemoria, Lider
 from app.horario import agora, dentro_da_janela
 from app.limites import limite_do_dia
 from app.repo import Repo
@@ -34,6 +39,7 @@ DIAS_PARA_SEM_RESPOSTA = 3
 RESPONDERAM = {"respondeu", "qualificado", "agendado", "perdido", "optout"}
 VIGIA_CONEXAO_SEG = 300
 VIGIA_GASTO_SEG = 900
+ULTIMA_RODADA = "ultima_rodada_envio"
 
 
 def _reais(valor: float) -> str:
@@ -47,8 +53,9 @@ class Envio:
     agente: Agente
     fuso: str
     intervalo_rodada_seg: float = 30.0
-    _proximo_envio: dict[str, datetime] = field(default_factory=dict)
-    ultima_rodada: datetime | None = None  # para a tela de Verificações
+    estado: Estado = field(default_factory=EstadoMemoria)
+    lider: Lider | None = None  # None: roda sempre (testes); com líder, só a cópia que segura a trava
+    ultima_rodada: datetime | None = None  # desta cópia; a tela de Verificações usa ultima_rodada_geral()
     _conexao: dict[str, str] = field(default_factory=dict)  # instância -> "ok" ou "fora"
     _vigiou_conexao: float | None = None
     _vigiou_gasto: float | None = None
@@ -56,10 +63,11 @@ class Envio:
     async def rodar_sempre(self) -> None:
         log.info("Worker de envio iniciado")
         while True:
-            try:
-                await self.rodada()
-            except Exception:
-                log.exception("Erro na rodada do worker de envio")
+            if self.lider is None or self.lider.ativo:
+                try:
+                    await self.rodada()
+                except Exception:
+                    log.exception("Erro na rodada do worker de envio")
             await asyncio.sleep(self.intervalo_rodada_seg)
 
     async def rodada(self, momento: datetime | None = None) -> list[str]:
@@ -70,15 +78,25 @@ class Envio:
         for campanha in await self.repo.campanhas_ativas():
             feito.append(await self._campanha(campanha, momento))
         self.ultima_rodada = datetime.now(timezone.utc)
+        await self.estado.guardar(ULTIMA_RODADA, self.ultima_rodada.isoformat(), 24 * 3600)
         return feito
 
-    def _liberado(self, campanha: dict, momento: datetime) -> bool:
-        proximo = self._proximo_envio.get(campanha["id"])
-        return proximo is None or momento >= proximo
+    async def ultima_rodada_geral(self) -> datetime | None:
+        """Última rodada de qualquer cópia do backend (para a tela de Verificações)."""
+        try:
+            valor = await self.estado.ler(ULTIMA_RODADA)
+        except Exception:  # noqa: BLE001 - sem Redis, mostra a desta cópia
+            return self.ultima_rodada
+        return datetime.fromisoformat(valor) if valor else self.ultima_rodada
 
-    def _marcar_envio(self, campanha: dict, momento: datetime) -> None:
+    async def _liberado(self, campanha: dict, momento: datetime) -> bool:
+        proximo = await self.estado.ler(f"proximo_envio:{campanha['id']}")
+        return proximo is None or momento >= datetime.fromisoformat(proximo)
+
+    async def _marcar_envio(self, campanha: dict, momento: datetime) -> None:
         espera = random.randint(campanha["intervalo_min_seg"], campanha["intervalo_max_seg"])
-        self._proximo_envio[campanha["id"]] = momento + timedelta(seconds=espera)
+        await self.estado.guardar(f"proximo_envio:{campanha['id']}",
+                                  (momento + timedelta(seconds=espera)).isoformat(), espera + 3600)
 
     async def _campanha(self, campanha: dict, momento: datetime) -> str:
         nome = campanha["nome"]
@@ -88,12 +106,12 @@ class Envio:
             return f"{nome}: fora da janela"
         if self._conexao.get(campanha["instancia_evolution"]) == "fora":
             return f"{nome}: número desconectado"
-        if not self._liberado(campanha, momento):
+        if not await self._liberado(campanha, momento):
             return f"{nome}: aguardando intervalo"
 
         # follow-ups primeiro: quem já foi abordado tem prioridade sobre lead novo
         if await self._followup(campanha, momento):
-            self._marcar_envio(campanha, momento)
+            await self._marcar_envio(campanha, momento)
             return f"{nome}: follow-up enviado"
 
         inicio_do_dia = momento.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -108,7 +126,7 @@ class Envio:
         if lead is None:
             return f"{nome}: fila vazia"
         if await self._abordar(campanha, lead, momento):
-            self._marcar_envio(campanha, momento)
+            await self._marcar_envio(campanha, momento)
             return f"{nome}: abordou {lead['telefone']}"
         return f"{nome}: falha ao abordar {lead['telefone']}"
 

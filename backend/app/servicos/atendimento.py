@@ -5,6 +5,8 @@
    o Marcos respondeu pelo celular, a conversa vira `humano`.
 3. Opt-out por palavra-chave é tratado sem chamar o modelo.
 4. Espera alguns segundos para juntar mensagens seguidas e chama o agente.
+   A espera fica na agenda do estado compartilhado (Redis): se o backend reiniciar,
+   a resposta sai do mesmo jeito, e só uma cópia do backend responde cada conversa.
 5. Se a IA escolheu um arquivo da campanha (enviar_midia), ele sai logo depois do texto.
 """
 
@@ -15,12 +17,13 @@ import logging
 import random
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from app.agente.ferramentas import Contexto
 from app.agente.nucleo import Agente
 from app.avisos import TIPOS_AVISO
+from app.estado import Estado, EstadoMemoria
 from app.horario import agora
 from app.midia_info import LINK_ENVIO_SEG, nome_para_o_lead, texto_da_mensagem
 from app.repo import CONFIG_PADRAO, Repo
@@ -31,6 +34,8 @@ log = logging.getLogger(__name__)
 PALAVRAS_OPTOUT = {"sair", "parar", "pare", "stop", "cancelar", "descadastrar", "remover"}
 CONFIRMACAO_OPTOUT = "Tudo certo, não vou mais te enviar mensagens. Obrigado pela atenção."
 STATUS_SEM_IA = {"optout", "perdido"}
+AGENDA = "respostas"           # conversas com resposta da IA para sair (membro = id da conversa)
+TRAVA_CONVERSA_SEG = 300.0     # mais do que qualquer resposta leva; vence sozinha se a cópia cair
 
 
 def _normalizar(texto: str) -> str:
@@ -61,9 +66,11 @@ class Atendimento:
     espera_seg: float = 8.0
     max_historico: int = 30
     max_respostas_ia: int = 20
+    estado: Estado = field(default_factory=EstadoMemoria)
 
     def __post_init__(self) -> None:
-        self._timers: dict[str, asyncio.Task] = {}
+        self._rodando: dict[str, asyncio.Task] = {}  # conversas sendo respondidas por esta cópia
+        self._acordar = asyncio.Event()
         self._travas: dict[str, asyncio.Lock] = {}
         self._config: dict | None = None
         self._config_em = 0.0
@@ -143,7 +150,7 @@ class Atendimento:
     # --- webhook ---------------------------------------------------------
     async def receber(self, msg: MensagemRecebida) -> str:
         """Processa uma mensagem do webhook. Devolve o que foi feito (para log e testes)."""
-        if msg.de_mim and self.whatsapp.eh_eco(msg):
+        if msg.de_mim and await self.whatsapp.eh_eco(msg):
             return "eco"
 
         lead = await self.repo.lead_por_telefone(msg.telefone)
@@ -169,7 +176,7 @@ class Atendimento:
                                                ultima_mensagem_em=momento, ultima_saida_em=momento)
             if conversa["modo"] != "humano":
                 await self.repo.registrar_evento(lead["id"], "handoff", {"motivo": "Marcos respondeu pelo celular"})
-            self._cancelar(conversa["id"])
+            await self.cancelar(conversa["id"])
             return "humano_assumiu"
 
         gravada = await self.repo.inserir_mensagem(conversa["id"], "entrada", "lead", msg.texto,
@@ -204,7 +211,7 @@ class Atendimento:
                               campanha["instancia_evolution"], "fora_do_esperado")
             return "instancia_divergente"
 
-        self._agendar(conversa["id"])
+        await self.agendar(conversa["id"])
         return "agendado"
 
     async def _optout_direto(self, lead: dict, conversa: dict, mensagem_id: str) -> None:
@@ -212,43 +219,84 @@ class Atendimento:
         await self.repo.atualizar_lead(lead["id"], status="optout")
         await self.repo.registrar_evento(lead["id"], "optout", {"motivo": "palavra-chave"})
         await self.repo.marcar_processadas([mensagem_id])
-        self._cancelar(conversa["id"])
+        await self.cancelar(conversa["id"])
         campanha = await self.repo.campanha(lead["campanha_id"])
         await self.enviar(campanha, lead, conversa, CONFIRMACAO_OPTOUT, autor="ia")
 
     # --- agrupamento -----------------------------------------------------
-    def cancelar(self, conversa_id: str) -> None:
-        """Desiste da resposta da IA que estava para sair (o Marcos assumiu ou pausou)."""
-        self._cancelar(conversa_id)
+    async def cancelar(self, conversa_id: str) -> None:
+        """Desiste da resposta da IA que estava para sair (o Marcos assumiu, pausou ou o lead saiu)."""
+        await self.estado.desagendar(AGENDA, conversa_id)
 
-    def agendar(self, conversa_id: str) -> None:
-        """Pede à IA para responder o que ficou pendente (conversa devolvida à IA)."""
-        self._agendar(conversa_id)
+    async def agendar(self, conversa_id: str) -> None:
+        """A IA responde daqui a `espera_seg`. Mensagem nova do lead empurra o horário (junta as seguidas)."""
+        await self.estado.agendar(AGENDA, conversa_id, time.time() + self.espera_seg)
+        self._acordar.set()
 
-    def _cancelar(self, conversa_id: str) -> None:
-        tarefa = self._timers.pop(conversa_id, None)
-        if tarefa and not tarefa.done() and tarefa is not asyncio.current_task():
-            tarefa.cancel()
+    async def rodar_sempre(self) -> None:
+        """Laço que dispara as respostas vencidas. Roda em todas as cópias do backend."""
+        log.info("Atendimento iniciado (estado: %s)", self.estado.tipo)
+        while True:
+            try:
+                espera = await self._passada()
+            except Exception as e:  # noqa: BLE001 - sem Redis, tenta de novo daqui a pouco
+                log.warning("Não deu para ler a agenda de respostas: %s", type(e).__name__)
+                espera = 2.0
+            try:
+                await asyncio.wait_for(self._acordar.wait(), timeout=espera)
+            except TimeoutError:
+                pass
+            self._acordar.clear()
 
-    def _agendar(self, conversa_id: str) -> None:
-        self._cancelar(conversa_id)
-        self._timers[conversa_id] = asyncio.create_task(self._esperar_e_processar(conversa_id))
+    async def _passada(self) -> float:
+        """Dispara as conversas vencidas e diz quantos segundos esperar até olhar de novo."""
+        for conversa_id in await self.estado.vencidos(AGENDA, time.time()):
+            if conversa_id in self._rodando:
+                continue
+            tarefa = asyncio.create_task(self._responder_agendada(conversa_id))
+            self._rodando[conversa_id] = tarefa
+            tarefa.add_done_callback(lambda _t, c=conversa_id: self._rodando.pop(c, None))
+        proximo = await self.estado.proximo_horario(AGENDA)
+        if proximo is None:
+            return 5.0  # outra cópia pode agendar: olha de novo daqui a pouco
+        falta = proximo - time.time()
+        return 1.0 if falta <= 0 else min(5.0, falta)  # vencida e já em andamento: não fica girando
 
-    async def _esperar_e_processar(self, conversa_id: str) -> None:
-        try:
-            await asyncio.sleep(self.espera_seg)
-        except asyncio.CancelledError:
-            return
-        self._timers.pop(conversa_id, None)
+    async def _responder_agendada(self, conversa_id: str) -> None:
+        inicio = time.time()
+        chave = f"conversa:{conversa_id}"
+        dono = await self.estado.travar(chave, TRAVA_CONVERSA_SEG)
+        if dono is None:
+            return  # outra cópia do backend está respondendo esta conversa; a agenda continua lá
         try:
             await self.processar_conversa(conversa_id)
         except Exception:
             log.exception("Erro ao processar a conversa %s", conversa_id)
+        finally:
+            try:
+                # sai da agenda, a não ser que o lead tenha escrito de novo enquanto a IA respondia
+                await self.estado.concluir(AGENDA, conversa_id, inicio)
+            finally:
+                await self.estado.soltar(chave, dono)
 
     async def aguardar_pendentes(self) -> None:
-        """Usado nos testes e no desligamento: espera as respostas agendadas."""
-        while self._timers:
-            await asyncio.gather(*list(self._timers.values()), return_exceptions=True)
+        """Testes e desligamento sem Redis: responde tudo o que está agendado e espera terminar."""
+        while True:
+            await self._passada()
+            if self._rodando:
+                await asyncio.gather(*list(self._rodando.values()), return_exceptions=True)
+                continue
+            proximo = await self.estado.proximo_horario(AGENDA)
+            if proximo is None:
+                return
+            await asyncio.sleep(max(0.0, proximo - time.time()))
+
+    async def encerrar(self) -> None:
+        """Desligamento: com Redis, o que está agendado espera a próxima cópia; sem Redis, sai agora."""
+        if self.estado.tipo == "memoria":
+            await self.aguardar_pendentes()
+        elif self._rodando:
+            await asyncio.gather(*list(self._rodando.values()), return_exceptions=True)
 
     # --- resposta do agente ---------------------------------------------
     async def processar_conversa(self, conversa_id: str) -> None:

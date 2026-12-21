@@ -46,6 +46,7 @@ from pydantic import BaseModel, Field
 from app.agente.nucleo import Agente
 from app.auth_painel import exigir_operador
 from app.config import Config, config
+from app.estado import Estado, Lider, criar_estado
 from app.garimpo import painel as servico_garimpo
 from app.garimpo.avaliacao import Avaliador
 from app.garimpo.cnpj import BaseCnpj
@@ -71,12 +72,26 @@ log = logging.getLogger("prospector")
 proteger_log_de_acesso()
 
 
-def _criar_whatsapp(cfg: Config) -> ProviderProtegido:
+def _criar_whatsapp(cfg: Config, estado: Estado) -> ProviderProtegido:
     if cfg.whatsapp_provider != "evolution":
         raise RuntimeError(f"WHATSAPP_PROVIDER desconhecido: {cfg.whatsapp_provider}")
     from app.whatsapp.evolution import Evolution
 
-    return ProviderProtegido(Evolution(cfg.evolution_url, cfg.evolution_api_key), cfg.modo_teste, cfg.permitidos)
+    return ProviderProtegido(Evolution(cfg.evolution_url, cfg.evolution_api_key), cfg.modo_teste, cfg.permitidos,
+                             estado=estado)
+
+
+async def _conectar_estado(cfg: Config) -> Estado:
+    estado = criar_estado(cfg.redis_url)
+    if estado.tipo == "memoria":
+        log.warning("Sem REDIS_URL: agenda, travas e eco ficam na memória. Rode uma cópia só do backend.")
+        return estado
+    try:
+        await estado.ping()
+        log.info("Redis conectado")
+    except Exception as e:  # noqa: BLE001 - sobe assim mesmo: o cliente reconecta quando o Redis voltar
+        log.error("Redis não respondeu (%s). Respostas da IA e worker parados até ele voltar.", type(e).__name__)
+    return estado
 
 
 def _criar_garimpeiro(cfg: Config, repo, cliente_ia, whatsapp) -> Garimpeiro:
@@ -96,22 +111,27 @@ async def ciclo(app: FastAPI):
     from app.repo_supabase import RepoSupabase
 
     repo = RepoSupabase(cfg.supabase_url, cfg.supabase_secret_key)
+    estado = await _conectar_estado(cfg)
+    lider = Lider(estado)
+    await lider.tentar()
     cliente_ia = AsyncAnthropic()
     agente = Agente(cliente_ia, cfg.modelo, cfg.effort, cfg.max_voltas_ferramenta)
     atendimento = Atendimento(
-        repo=repo, whatsapp=_criar_whatsapp(cfg), agente=agente, fuso=cfg.fuso,
+        repo=repo, whatsapp=_criar_whatsapp(cfg, estado), agente=agente, fuso=cfg.fuso,
         numero_aviso=cfg.numero_aviso_marcos, espera_seg=cfg.espera_agrupamento_seg,
-        max_historico=cfg.max_historico, max_respostas_ia=cfg.max_respostas_ia,
+        max_historico=cfg.max_historico, max_respostas_ia=cfg.max_respostas_ia, estado=estado,
     )
     app.state.repo, app.state.agente, app.state.atendimento = repo, agente, atendimento
+    app.state.estado, app.state.lider = estado, lider
     app.state.ligado_em = datetime.now(timezone.utc)
     app.state.ultimo_webhook = {}  # instância -> hora do último evento recebido
-    app.state.envio = Envio(repo, atendimento, agente, cfg.fuso)
+    app.state.envio = Envio(repo, atendimento, agente, cfg.fuso, estado=estado, lider=lider)
     app.state.painel = AcoesPainel(repo, atendimento)
     if cfg.modo_teste:
         log.warning("MODO DE TESTE ligado: mensagens só saem para %s", sorted(cfg.permitidos) or "ninguém")
     app.state.garimpeiro = _criar_garimpeiro(cfg, repo, cliente_ia, atendimento.whatsapp)
-    tarefas = []
+    app.state.garimpeiro.lider = lider
+    tarefas = [asyncio.create_task(lider.rodar_sempre()), asyncio.create_task(atendimento.rodar_sempre())]
     if cfg.worker_ativo:
         tarefas.append(asyncio.create_task(app.state.envio.rodar_sempre()))
     tarefas.append(asyncio.create_task(app.state.garimpeiro.rodar_sempre()))
@@ -120,7 +140,9 @@ async def ciclo(app: FastAPI):
     yield
     for tarefa in tarefas:
         tarefa.cancel()
-    await atendimento.aguardar_pendentes()
+    await atendimento.encerrar()
+    await lider.soltar()
+    await estado.fechar()
 
 
 app = FastAPI(title="Prospector Axos", lifespan=ciclo)
@@ -133,8 +155,8 @@ def _exigir_admin(x_admin_token: str = Header(default="")) -> None:
 
 
 @app.get("/saude")
-async def saude() -> dict:
-    return {"ok": True, "modo_teste": config().modo_teste}
+async def saude(request: Request) -> dict:
+    return {"ok": True, "modo_teste": config().modo_teste, "estado": request.app.state.estado.tipo}
 
 
 @app.post("/webhook/evolution/{token}")
@@ -180,11 +202,17 @@ async def verificacoes(request: Request) -> dict:
     """Checagens da tela Verificações (PAINEL.md, seção 4.2.1)."""
     cfg = config()
     estado = request.app.state
+    erro_estado = None
+    try:
+        await estado.estado.ping()
+    except Exception as e:  # noqa: BLE001 - a tela mostra o Redis fora
+        erro_estado = type(e).__name__
     amb = Ambiente(
         whatsapp=estado.atendimento.whatsapp, modelo=cfg.modelo, modo_teste=cfg.modo_teste,
         total_permitidos=len(cfg.permitidos), worker_ativo=cfg.worker_ativo,
-        ultima_rodada=estado.envio.ultima_rodada, ultimo_webhook=estado.ultimo_webhook,
+        ultima_rodada=await estado.envio.ultima_rodada_geral(), ultimo_webhook=estado.ultimo_webhook,
         ligado_em=estado.ligado_em, fuso=cfg.fuso,
+        estado=estado.estado.tipo, estado_erro=erro_estado, lider=estado.lider.ativo,
     )
     return await verificar(estado.repo, amb)
 

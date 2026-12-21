@@ -120,6 +120,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 | Camada | Tecnologia |
 |---|---|
 | Backend | Python 3.12, FastAPI, `anthropic` SDK, httpx, APScheduler ou worker próprio |
+| Estado compartilhado | Redis (serviço no EasyPanel): agenda das respostas, travas, eco e liderança do worker (21/12/2026) |
 | IA | `claude-haiku-5-5` (ver `AGENT.md`) |
 | WhatsApp | Evolution API (instância já existente no Atlas) |
 | Banco | Supabase, projeto `itcvtrmyoaayukgcogjh` |
