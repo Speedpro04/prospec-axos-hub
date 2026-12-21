@@ -17,7 +17,7 @@ from datetime import datetime
 
 from anthropic import AsyncAnthropic
 
-from app.agente import ferramentas
+from app.agente import ferramentas, guarda
 from app.agente.custo import custo_usd, uso_de
 from app.agente.prompt import bloco_fixo, bloco_variavel, instrucao_abertura
 
@@ -106,6 +106,27 @@ class Agente:
             argumentos["tools"] = lista_ferramentas
         return await self._cliente.messages.create(**argumentos)
 
+    async def _conferir(self, system, mensagens: list[dict], conteudo, texto: str, campanha: dict,
+                        uso_total: dict, primeira: bool = False) -> tuple[str | None, str | None]:
+        """Guardrails de saída: uma reescrita se o texto quebrar regra; insistiu, não envia nada.
+
+        `conteudo` é a resposta do modelo que gerou `texto`. Devolve (texto, motivo_parada).
+        """
+        erros = guarda.problemas(texto, campanha, primeira)
+        if not erros:
+            return texto, None
+        log.warning("Guardrail barrou a mensagem: %s", erros)
+        pedido = [*mensagens, {"role": "assistant", "content": conteudo},
+                  {"role": "user", "content": guarda.pedido_de_reescrita(erros)}]
+        resposta = await self._chamar(system, pedido, None)
+        _somar(uso_total, uso_de(resposta.usage))
+        novo = limpar_texto(_texto_final(resposta)) if resposta.stop_reason not in ("refusal", "max_tokens") else ""
+        restantes = guarda.problemas(novo, campanha, primeira) if novo else ["sem texto"]
+        if restantes:
+            log.warning("Guardrail barrou a reescrita também: %s", restantes)
+            return None, "guardrail: " + "; ".join(restantes)[:300]
+        return novo, None
+
     async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
         # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
         system = _system(ctx.campanha, ctx.lead, momento, ctx.midias)
@@ -128,6 +149,13 @@ class Agente:
 
             if resposta.stop_reason != "tool_use":
                 texto = limpar_texto(_texto_final(resposta))
+                if texto:
+                    texto, motivo = await self._conferir(system, mensagens, resposta.content, texto, ctx.campanha,
+                                                         uso_total)
+                    custo = custo_usd(uso_total)
+                    if motivo:
+                        return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
+                                         motivo_parada=motivo, uso=uso_total, custo_usd=custo)
                 return Resultado(texto or None, ctx.acoes, humano=ctx.humano, encerrado=ctx.encerrado,
                                  uso=uso_total, custo_usd=custo)
 
@@ -164,4 +192,9 @@ class Agente:
         if resposta.stop_reason in ("refusal", "max_tokens"):
             return Resultado(None, motivo_parada=resposta.stop_reason, uso=uso, custo_usd=custo_usd(uso))
         texto = limpar_texto(_texto_final(resposta))
+        if texto:
+            texto, motivo = await self._conferir(system, mensagens, resposta.content, texto, campanha, uso,
+                                                 primeira=tipo == "abertura")
+            if motivo:
+                return Resultado(None, motivo_parada=motivo, uso=uso, custo_usd=custo_usd(uso))
         return Resultado(texto or None, uso=uso, custo_usd=custo_usd(uso))

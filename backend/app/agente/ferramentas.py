@@ -215,6 +215,12 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
             await ctx.repo.registrar_optout(ctx.lead["telefone"], motivo)
             await ctx.repo.atualizar_lead(lead_id, status="optout")
             await ctx.repo.registrar_evento(lead_id, "optout", {"motivo": motivo})
+            if motivo.lower().startswith("lgpd"):
+                await ctx.avisar(f"Pedido de LGPD de {ctx.lead['telefone']}: apagar os dados do contato. "
+                                 f"O número já saiu da lista. Motivo: {motivo[:200]}", "fora_do_esperado")
+        if motivo.lower().startswith("lgpd"):
+            return ("Opt-out por LGPD registrado. Confirme em uma frase curta e educada que o número saiu da lista e "
+                    "que os dados serão apagados.")
         return "Opt-out registrado. Confirme em uma frase curta e educada que não haverá mais mensagens."
 
     # marcar_perdido

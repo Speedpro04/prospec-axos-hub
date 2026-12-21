@@ -180,3 +180,31 @@ async def test_mensagem_no_numero_de_outro_produto_nao_aciona_ia(montar):
     aviso = [m for m in evo.enviadas if m["telefone"] == MARCOS]
     assert aviso and aviso[0]["instancia"] == "teste" and "não é o da campanha" in aviso[0]["texto"]
     assert any(e["tipo"] == "instancia_divergente" and e["lead_id"] == lead["id"] for e in repo.eventos)
+
+
+async def test_guardrail_pede_reescrita_e_envia_a_versao_corrigida(montar):
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Custa R$ 897 por mês.")),
+        resposta(texto("É uma mensalidade fixa. Te mostro na conversa de 15 minutos?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    await at.receber(recebida("Quanto custa?", "E1"))
+    await at.aguardar_pendentes()
+    para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
+    assert para_lead == ["É uma mensalidade fixa. Te mostro na conversa de 15 minutos?"]
+    pedido = claude.chamadas[1]["messages"][-1]["content"]
+    assert "Instrução interna" in pedido and "preço" in pedido
+    assert "tools" not in claude.chamadas[1]
+
+
+async def test_guardrail_barra_de_vez_e_passa_para_o_marcos(montar):
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("A gente usa o Claude da Anthropic.")),
+        resposta(texto("Usamos a Evolution API.")),
+    )
+    lead = repo.novo_lead(camp["id"], TESTE, status="abordado")
+    await at.receber(recebida("Que sistema vocês usam?", "E1"))
+    await at.aguardar_pendentes()
+    assert [m for m in evo.enviadas if m["telefone"] == TESTE] == []
+    assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "humano"
+    assert any("guardrail" in m["texto"] for m in evo.enviadas if m["telefone"] == MARCOS)
