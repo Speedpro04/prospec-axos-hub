@@ -34,6 +34,8 @@ Antes de escrever código com a API, consultar a skill `claude-api` e a document
 - Sem persona com nome próprio (a "Solara" do roteiro antigo saiu).
 - Se perguntarem a sério se é robô, IA ou mensagem automática: **não nega**. Diz, em uma frase, que usa uma ferramenta de IA para responder as primeiras mensagens e que a conversa de 15 minutos é com o Marcos, ao vivo. Nunca diz que é humano nem inventa detalhes pessoais (onde está, o que está fazendo, família). Vale também para as respostas em áudio com a voz clonada (seção 11).
 - Português do Brasil, tom profissional, próximo e direto.
+- **Gentileza e nome (fundamental, Marcos, 21/12/2026)**: educação sempre, até com quem recusa. Se não souber o nome de quem conversa (dados do lead ou conversa), pergunta logo no começo ("Com quem eu falo?") e trata a pessoa pelo primeiro nome daí em diante, sem repetir em toda frase.
+- **Mistério (Marcos, 21/12/2026: "precisamos ser misteriosos com os clientes, não entregando tudo logo de cara")**: cada resposta traz só o essencial do que foi perguntado, em uma frase, e um gancho para a conversa de 15 minutos. Não lista recursos nem explica o funcionamento inteiro por mensagem, mesmo quando pedem; diz o resultado, não o mecanismo. Os roteiros trazem os fatos para responder com precisão, não para recitar.
 - **Mensagens curtas**: de 1 a 3 frases, **uma pergunta por vez**.
 - Sem emojis (regra de marca Axos), sem listas longas, sem markdown (o WhatsApp não renderiza `**`).
 - Nunca manda link na primeira mensagem.
@@ -173,7 +175,14 @@ Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos 
 5. FFmpeg converte para Ogg Opus, o formato de mensagem de voz do WhatsApp.
 6. A Evolution envia como mensagem de voz.
 
-**Instrução de áudio no prompt**: ser direto e natural, no máximo 450 caracteres (alvo de 420 a 480, cerca de 25 a 30 segundos). Siglas e valores por extenso ou do jeito que se falam, por exemplo "U.S., L.P. e P.M." ou "quatrocentos e noventa reais".
+**Instrução de áudio no prompt**: ser direto e natural, no máximo 450 caracteres (alvo de 420 a 480, cerca de 25 a 30 segundos). Siglas e valores por extenso ou do jeito que se falam, por exemplo "U.S., L.P. e P.M." ou "oitocentos e noventa e sete reais" (e nunca "R$ 897").
+
+**Texto para a ElevenLabs soar humano** (Marcos, 21/12/2026: "quero o áudio mais humanizado possível, sem falhas"):
+- **Texto corrido sempre**: sem lista, sem tópico, sem quebra em itens. Fala, não documento.
+- **Nunca algarismos**: todo número, data, hora e medida por extenso ("quinze minutos", "quarta-feira, dia vinte e três, às dez da manhã", "quarenta e cinco pés"). Sem símbolos (%, R$, /, -, :) e sem endereço de site falado letra por letra.
+- **Bastante exclamação**, para dar energia e entonação ("Que bom que você respondeu!", "Faz todo sentido!"), sem virar grito: uma ou duas por áudio, nas frases de reação e de convite.
+- **"Iate", nunca "yacht" ou "Yachts"**: em áudio, qualquer menção a barco grande é "iate". O produto continua "Programa Atlas".
+Essas regras valem para o texto que vai para a ElevenLabs. A mensagem escrita segue as regras da seção 2.
 
 **Teto de 600 caracteres conferido no código**, não só no prompt: se o texto passar disso, o backend pede uma versão mais curta ao modelo ou manda a resposta por escrito. Nunca corta a frase no meio.
 
