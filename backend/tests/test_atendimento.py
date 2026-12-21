@@ -23,3 +23,14 @@ async def test_protegido_marca_lidas_so_para_permitidos():
     await p.marcar_lidas("inst", "+5512978138934", ["A1"])
     await p.marcar_lidas("inst", "+5511999990000", ["B1"])
     assert real.lidas == [("+5512978138934", ["A1"])]
+
+
+def test_nome_de_pessoa_do_perfil_do_whatsapp():
+    from app.servicos.atendimento import nome_de_pessoa
+    assert nome_de_pessoa("Juliana Souza") == "Juliana"
+    assert nome_de_pessoa("joão 🚤") == "João"
+    assert nome_de_pessoa("Marina Porto Azul") is None
+    assert nome_de_pessoa("Inspeções Vale LTDA") is None
+    assert nome_de_pessoa("ATENDIMENTO") is None
+    assert nome_de_pessoa("") is None
+    assert nome_de_pessoa(None) is None

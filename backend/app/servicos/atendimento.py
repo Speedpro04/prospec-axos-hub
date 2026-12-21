@@ -52,6 +52,26 @@ DIGITANDO_MIN_MS = 4000
 DIGITANDO_MAX_MS = 15000          # abaixo do tempo limite da chamada à Evolution
 
 
+_PALAVRAS_DE_EMPRESA = {"marina", "nautica", "nautico", "iate", "clube", "ltda", "me", "eireli", "inspecao",
+                        "inspecoes", "engenharia", "comercial", "loja", "oficial", "atendimento", "suporte",
+                        "vendas", "empresa", "grupo", "servicos", "industria", "tecnologia", "consultoria"}
+
+
+def nome_de_pessoa(perfil: str | None) -> str | None:
+    """Primeiro nome do perfil do WhatsApp, ou None se o perfil não parecer de uma pessoa."""
+    if not perfil:
+        return None
+    limpo = "".join(c if c.isalpha() or c in " '-" else " " for c in perfil).split()
+    if not limpo or len(limpo) > 4:
+        return None
+    if any(_normalizar(p) in _PALAVRAS_DE_EMPRESA for p in limpo):
+        return None
+    primeiro = limpo[0]
+    if len(primeiro) < 2 or primeiro.isupper() and len(primeiro) > 3:
+        return None
+    return primeiro.capitalize()
+
+
 def tempo_digitando_ms(texto: str) -> int:
     """Quanto tempo o "digitando..." aparece antes da mensagem: de 4 a 15 segundos, pelo tamanho, com variação."""
     base = len(texto) * DIGITANDO_MS_POR_CARACTERE * random.uniform(0.85, 1.15)
@@ -169,6 +189,13 @@ class Atendimento:
                 await self.avisar(f"Mensagem de um número fora da base ({msg.telefone}): {msg.texto[:200]}",
                                   msg.instancia, "fora_do_esperado")
             return "desconhecido"
+
+        # Sem nome no cadastro: usa o nome do perfil do WhatsApp, se parecer nome de pessoa.
+        if not msg.de_mim and not lead.get("nome"):
+            nome_perfil = nome_de_pessoa(msg.nome_contato)
+            if nome_perfil:
+                await self.repo.atualizar_lead(lead["id"], nome=nome_perfil)
+                lead["nome"] = nome_perfil
 
         conversa = await self.repo.obter_ou_criar_conversa(lead["id"])
         momento = _agora_utc()

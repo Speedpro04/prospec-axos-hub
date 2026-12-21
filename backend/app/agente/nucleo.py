@@ -41,10 +41,11 @@ class Resultado:
     custo_usd: float = 0.0
 
 
-def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None) -> list[dict]:
+def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
+            respostas: int | None = None) -> list[dict]:
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": bloco_variavel(lead, momento)},
+        {"type": "text", "text": bloco_variavel(lead, momento, respostas)},
     ]
 
 
@@ -129,7 +130,9 @@ class Agente:
 
     async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
         # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
-        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias)
+        # a primeira mensagem e os lembretes contam: também são falas do Marcos na conversa
+        respostas = sum(1 for m in historico if m.get("autor") in ("ia", "humano"))
+        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, respostas)
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
         uso_total: dict = {}

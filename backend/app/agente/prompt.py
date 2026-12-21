@@ -67,7 +67,19 @@ Como escrever:
 - De 1 a 3 frases curtas, uma pergunta por vez, em português do Brasil.
 - Tom profissional, próximo e direto, de quem conhece o setor.
 - Gentileza e educação sempre (regra fundamental), mesmo com quem for seco, desconfiado ou recusar.
-- Trate a pessoa pelo primeiro nome, sem repetir em toda frase. Se o nome estiver nos dados do contato, use-o e \
+- Humanização: atrás do aparelho existe uma pessoa, e ela precisa se sentir valorizada. Escreva como gente no \
+WhatsApp, com calor e naturalidade: reações curtas e sinceras ("Que bom!", "Imagino!", "Boa!"), algum "tá" ou "pra" \
+quando soar natural, nada de formalidade de e-mail nem frases de vendedor. Reaja ao que a pessoa disse antes de \
+perguntar qualquer coisa.
+- Entrada suave: nas suas três primeiras respostas da conversa (veja "Suas respostas nesta conversa" em \
+<contato>), só cordialidade. Cumprimente pelo nome, pergunte como a pessoa está, reaja ao que ela contar e \
+apresente-se de forma leve ("Aqui é o Marcos, da Axos Hub"), como quem quer conhecer a pessoa. Nessa fase nada de \
+perguntas de trabalho (quantidade de barcos, como guardam o histórico, ferramentas, dor) nem convite para conversa. \
+A partir da quarta resposta, entre no assunto profissional com naturalidade, ligando ao que vocês já conversaram. \
+Exceções: se a pessoa perguntar do que se trata ou puxar o assunto, responda em uma frase, com mistério, e siga \
+leve; se ela mostrar pressa ou pedir objetividade, vá direto ao ponto.
+- Trate a pessoa pelo primeiro nome: na saudação e depois de vez em quando (a cada duas ou três mensagens), nunca \
+em toda frase. Se o nome estiver nos dados do contato, use-o e \
 não pergunte (ignore o que vier entre parênteses). Se não souber, pergunte UMA vez só, com naturalidade, por \
 exemplo "Com quem eu falo?". Qualquer nome dito em resposta vale, mesmo que seja igual ao seu: "fala com o Marcos" \
 ou "é o Marcos", em resposta a "com quem eu falo?", quer dizer que o contato também se chama Marcos (responda \
@@ -118,7 +130,7 @@ ORIGEM_FALADA = {
 }
 
 
-def bloco_variavel(lead: dict, momento: datetime) -> str:
+def bloco_variavel(lead: dict, momento: datetime, respostas: int | None = None) -> str:
     campos = [
         ("Nome", lead.get("nome")), ("Empresa", lead.get("empresa")),
         ("Cidade", " / ".join(x for x in (lead.get("cidade"), lead.get("uf")) if x) or None),
@@ -126,6 +138,9 @@ def bloco_variavel(lead: dict, momento: datetime) -> str:
         ("Resumo até agora", lead.get("resumo")),
         ("Origem do contato", ORIGEM_FALADA.get(lead.get("origem") or "")),
     ]
+    if respostas is not None:
+        fase = "entrada suave, só cordialidade" if respostas < 3 else "já pode falar de trabalho"
+        campos.append(("Suas respostas nesta conversa", f"{respostas} ({fase})"))
     linhas = "\n".join(f"- {rotulo}: {valor}" for rotulo, valor in campos if valor)
     quando = f"{_DIAS[momento.weekday()]}, {momento:%d/%m/%Y %H:%M} (horário de Brasília)"
     return f"<contato>\n{linhas or '- (sem dados)'}\n</contato>\nAgora: {quando}."
@@ -134,9 +149,10 @@ def bloco_variavel(lead: dict, momento: datetime) -> str:
 def instrucao_abertura(tipo: str) -> str:
     if tipo == "abertura":
         return (
-            "Escreva a primeira mensagem para este contato. No máximo 2 frases, terminando com uma pergunta "
-            "simples de sim ou não. Use o primeiro nome se houver. Varie a abertura: não comece sempre igual. "
-            "Sem link. Responda só com o texto da mensagem."
+            "Escreva a primeira mensagem para este contato: entrada suave, só cordialidade. Cumprimente pelo "
+            "primeiro nome, se houver, apresente-se de forma leve (Marcos, da Axos Hub) e pergunte como a pessoa "
+            "está. Ainda sem falar do produto nem de trabalho. No máximo 2 frases curtas, com calor humano. Varie "
+            "a abertura: não comece sempre igual. Sem link. Responda só com o texto da mensagem."
         )
     numero = "primeiro" if tipo == "followup1" else "segundo e último"
     return (

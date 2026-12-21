@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+import random
 from urllib.parse import quote
 
 import httpx
 
 from app.telefone import normalizar, para_evolution
 from app.whatsapp.base import MensagemRecebida
+
+
+log = logging.getLogger(__name__)
 
 
 def _caminho(instancia: str) -> str:
@@ -21,12 +26,26 @@ class Evolution:
             raise RuntimeError("EVOLUTION_URL e EVOLUTION_API_KEY precisam estar no ambiente.")
         self._http = httpx.AsyncClient(base_url=url_base.rstrip("/"), headers={"apikey": api_key}, timeout=timeout)
 
+    async def presenca(self, instancia: str, telefone: str, tipo: str, duracao_ms: int) -> None:
+        """Mostra no celular do contato "digitando..." (composing) ou "gravando áudio..." (recording).
+
+        A Evolution segura a resposta durante `duracao_ms`. Falha aqui não impede o envio.
+        """
+        corpo = {"number": para_evolution(telefone), "presence": tipo, "delay": max(0, duracao_ms)}
+        try:
+            r = await self._http.post(f"/chat/sendPresence/{_caminho(instancia)}", json=corpo,
+                                      timeout=20.0 + max(0, duracao_ms) / 1000)
+            r.raise_for_status()
+        except Exception as erro:
+            log.warning("Presença %s não apareceu para %s: %s", tipo, telefone, erro)
+
     async def enviar_texto(self, instancia: str, telefone: str, texto: str, digitando_ms: int = 0) -> str | None:
-        # `delay` faz a Evolution mostrar "digitando..." antes de enviar.
-        corpo = {"number": para_evolution(telefone), "text": texto, "delay": max(0, digitando_ms)}
-        # A Evolution só responde depois do "digitando...": o tempo limite cresce junto.
-        r = await self._http.post(f"/message/sendText/{_caminho(instancia)}", json=corpo,
-                                  timeout=20.0 + max(0, digitando_ms) / 1000)
+        # O "digitando..." vai por um pedido próprio de presença: só o `delay` do sendText não aparece no celular
+        # (teste do Marcos, 21/12/2026).
+        if digitando_ms > 0:
+            await self.presenca(instancia, telefone, "composing", digitando_ms)
+        corpo = {"number": para_evolution(telefone), "text": texto}
+        r = await self._http.post(f"/message/sendText/{_caminho(instancia)}", json=corpo)
         r.raise_for_status()
         return (r.json().get("key") or {}).get("id")
 
@@ -35,6 +54,7 @@ class Evolution:
         """Arquivo por link (a Evolution baixa). Áudio vai como mensagem de voz; o resto, como mídia."""
         numero = para_evolution(telefone)
         if tipo == "audio":
+            await self.presenca(instancia, telefone, "recording", random.randint(4000, 8000))
             r = await self._http.post(f"/message/sendWhatsAppAudio/{_caminho(instancia)}",
                                       json={"number": numero, "audio": url, "delay": 1500})
         else:
