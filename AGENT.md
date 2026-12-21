@@ -14,7 +14,7 @@ Como o agente de IA pensa, fala e age. O produto como um todo está em `PRD.md`.
 | SDK | `anthropic` (Python oficial). Nada de `requests` direto, nada de shim OpenAI |
 | Thinking | adaptativo (padrão do Haiku 5.5: não precisa mandar o parâmetro) |
 | Effort | `output_config: {effort: "low"}` nas conversas; `"medium"` só se a qualidade pedir. O padrão do modelo é `medium`, então definir sempre de forma explícita |
-| `max_tokens` | 1024 (as respostas de WhatsApp são curtas) |
+| `max_tokens` | 4096: o raciocínio adaptativo conta dentro desse teto (com 1024 estourava em roteiros longos, teste de 21/12/2026). O tamanho da mensagem continua curto pelo prompt |
 | Proibido | `temperature`, `top_p`, `top_k` (dão erro 400); *prefill* de mensagem do assistente (dá erro 400); `tool_choice` forçado |
 | Preço | US$ 0,10 / 1M tokens de entrada, US$ 0,50 / 1M de saída (prompts até 100K) |
 | Cache | `cache_control` no system prompt e nas ferramentas, que não mudam entre conversas. Nada variável (data, hora, nome do lead) antes do ponto de cache |

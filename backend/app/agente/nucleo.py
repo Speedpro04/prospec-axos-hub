@@ -23,7 +23,9 @@ from app.agente.prompt import bloco_fixo, bloco_variavel, instrucao_abertura
 
 log = logging.getLogger(__name__)
 
-MAX_TOKENS = 1024
+# O raciocínio adaptativo conta dentro do max_tokens: com 1024, o roteiro longo do Axos Relatórios
+# estourava o teto em 2 de 3 tentativas (teste de 21/12/2026). As mensagens continuam curtas pelo prompt.
+MAX_TOKENS = 4096
 
 _ABERTURA_HISTORICO = "(Conversa iniciada pela Axos. A primeira mensagem abaixo foi enviada por você.)"
 
