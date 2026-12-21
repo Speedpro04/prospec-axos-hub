@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from typing import Protocol
 
 from app.funil import etapa
+from app.garimpo.filtro import bate
 
 
 def _agora() -> datetime:
@@ -35,17 +36,37 @@ CONFIG_PADRAO: dict = {
 }
 
 
-# O mesmo padrão da tabela public.garimpo (migration 20261221000000_garimpo.sql)
+# O mesmo padrão da tabela public.garimpo (migrations 20261221000000_garimpo.sql e
+# 20261221010000_garimpo_cnpj.sql)
 GARIMPO_PADRAO: dict[str, dict] = {
-    "programa_atlas": {"termos": ["marina", "clube náutico", "iate clube", "garagem náutica"]},
-    "axos_relatorios": {"termos": ["ensaios não destrutivos", "inspeção de solda", "inspeção de equipamentos",
-                                   "ultrassom industrial"]},
+    "programa_atlas": {
+        "termos": ["marina", "clube náutico", "iate clube", "garagem náutica"],
+        "cnaes": ["9329899", "9312300", "3317102", "5099801", "5239799"],
+        "palavras": ["marina", "náutic", "iate", "yacht", "boat", "barco"],
+    },
+    "axos_relatorios": {
+        "termos": ["ensaios não destrutivos", "inspeção de solda", "inspeção de equipamentos", "ultrassom industrial"],
+        "cnaes": ["7120100"],
+        "palavras": [],
+    },
+}
+
+# Nomes das atividades dos padrões (a lista completa vem da Receita, na tabela public.cnaes)
+CNAES_PADRAO: dict[str, str] = {
+    "9329899": "Outras atividades de recreação e lazer não especificadas anteriormente",
+    "9312300": "Clubes sociais, esportivos e similares",
+    "5239799": "Atividades auxiliares dos transportes aquaviários não especificadas anteriormente",
+    "3317102": "Manutenção e reparação de embarcações para esporte e lazer",
+    "5099801": "Transporte aquaviário para passeios turísticos",
+    "7120100": "Testes e análises técnicas",
 }
 
 
 def garimpo_padrao(produto: str) -> dict:
-    return {"produto": produto, "ativo": False, "campanha_id": None, "estados": [], "buscas_por_dia": 10,
-            "atualizado_em": None, "atualizado_por": None, **GARIMPO_PADRAO[produto]}
+    return {"produto": produto, "ativo": False, "campanha_id": None, "estados": [], "fonte": "cnpj",
+            "buscas_por_dia": 10, "cnae_secundaria": False, "empresas_por_dia": 100,
+            "atualizado_em": None, "atualizado_por": None,
+            **{k: list(v) for k, v in GARIMPO_PADRAO[produto].items()}}
 
 
 class Repo(Protocol):
@@ -69,7 +90,7 @@ class Repo(Protocol):
 
     async def inserir_mensagem(
         self, conversa_id: str, direcao: str, autor: str, texto: str,
-        evolution_id: str | None = None, processada: bool = True,
+        evolution_id: str | None = None, processada: bool = True, midia_id: str | None = None,
     ) -> dict | None: ...
     async def historico(self, conversa_id: str, limite: int) -> list[dict]: ...
     async def pendentes(self, conversa_id: str) -> list[dict]: ...
@@ -80,6 +101,18 @@ class Repo(Protocol):
     async def registrar_optout(self, telefone: str, motivo: str) -> None: ...
     async def registrar_uso(self, conversa_id: str | None, modelo: str, uso: dict, custo_usd: float,
                             campanha_id: str | None = None) -> None: ...
+
+    # --- mídias da campanha (aba Mídias) -------------------------------------
+    async def midias(self, campanha_id: str) -> list[dict]: ...
+    async def midia(self, midia_id: str) -> dict | None: ...
+    async def criar_midia(self, campos: dict) -> dict: ...
+    async def atualizar_midia(self, midia_id: str, **campos) -> None: ...
+    async def apagar_midia(self, midia_id: str) -> None: ...
+    async def guardar_arquivo(self, caminho: str, dados: bytes, mime: str) -> None: ...
+    async def apagar_arquivo(self, caminho: str) -> None: ...
+    async def link_arquivo(self, caminho: str, segundos: int) -> str:
+        """Link assinado e temporário para baixar o arquivo (a Evolution usa para enviar)."""
+        ...
 
     # --- painel (verificações) ---------------------------------------------
     async def campanhas_todas(self) -> list[dict]: ...
@@ -116,6 +149,24 @@ class Repo(Protocol):
     async def garimpo_vistos(self, fonte: str, produto: str, ids: list[str]) -> set[str]: ...
     async def marcar_vistos_garimpo(self, linhas: list[dict]) -> None: ...
 
+    # garimpo: base de CNPJ da Receita Federal
+    async def cnaes_conhecidos(self, codigos: list[str]) -> dict[str, str]: ...
+    async def salvar_cnaes(self, descricoes: dict[str, str]) -> None: ...
+    async def total_cnaes(self) -> int: ...
+    async def criar_importacao_cnpj(self, campos: dict) -> dict: ...
+    async def atualizar_importacao_cnpj(self, importacao_id: str, campos: dict) -> None: ...
+    async def ultima_importacao_cnpj(self, so_completas: bool) -> dict | None:
+        """A atualização mais recente; com so_completas, só as que terminaram sem erro."""
+        ...
+    async def salvar_cnpj_empresas(self, linhas: list[dict]) -> None: ...
+    async def apagar_cnpj_de_outras_importacoes(self, importacao_id: str) -> int: ...
+    async def cnpj_candidatas(self, produto: str, uf: str, cnaes: list[str], secundaria: bool,
+                              palavras: list[str], limite: int) -> list[dict]:
+        """Empresas do estado que batem com as atividades e palavras e ainda não foram vistas no produto."""
+        ...
+    async def cnpj_restantes(self, produto: str, cnaes: list[str], secundaria: bool,
+                             palavras: list[str]) -> dict[str, int]: ...
+
 
 class RepoMemoria:
     """Implementação em memória, com o mesmo comportamento das restrições do banco."""
@@ -133,6 +184,11 @@ class RepoMemoria:
         self.garimpo: dict[str, dict] = {p: garimpo_padrao(p) for p in GARIMPO_PADRAO}
         self.rodadas: list[dict] = []
         self.vistos: dict[tuple[str, str, str], str] = {}
+        self.cnaes: dict[str, str] = dict(CNAES_PADRAO)
+        self.importacoes: list[dict] = []
+        self.cnpj_empresas: dict[str, dict] = {}
+        self.tabela_midias: dict[str, dict] = {}
+        self.arquivos: dict[str, tuple[bytes, str]] = {}  # caminho -> (dados, mime)
 
     # --- carga para testes -------------------------------------------------
     def nova_campanha(self, **campos) -> dict:
@@ -243,12 +299,14 @@ class RepoMemoria:
         self.conversas[conversa_id].update(campos)
 
     # --- mensagens ---------------------------------------------------------
-    async def inserir_mensagem(self, conversa_id, direcao, autor, texto, evolution_id=None, processada=True):
+    async def inserir_mensagem(self, conversa_id, direcao, autor, texto, evolution_id=None, processada=True,
+                               midia_id=None):
         if evolution_id and any(m["evolution_id"] == evolution_id for m in self.mensagens):
             return None  # idempotência (unique no banco)
         m = {
             "id": str(uuid.uuid4()), "conversa_id": conversa_id, "direcao": direcao, "autor": autor,
             "texto": texto, "evolution_id": evolution_id, "processada": processada, "criado_em": _agora(),
+            "midia_id": midia_id,
         }
         self.mensagens.append(m)
         return m
@@ -256,6 +314,39 @@ class RepoMemoria:
     async def historico(self, conversa_id, limite):
         ms = [m for m in self.mensagens if m["conversa_id"] == conversa_id]
         return ms[-limite:]
+
+    # --- mídias ------------------------------------------------------------
+    async def midias(self, campanha_id):
+        return sorted((m for m in self.tabela_midias.values() if m["campanha_id"] == campanha_id),
+                      key=lambda m: m["criado_em"])
+
+    async def midia(self, midia_id):
+        return self.tabela_midias.get(midia_id)
+
+    async def criar_midia(self, campos):
+        m = {"id": str(uuid.uuid4()), "criado_em": _agora(), **campos}
+        self.tabela_midias[m["id"]] = m
+        return m
+
+    async def atualizar_midia(self, midia_id, **campos):
+        self.tabela_midias[midia_id].update(campos)
+
+    async def apagar_midia(self, midia_id):
+        self.tabela_midias.pop(midia_id, None)
+        for m in self.mensagens:  # on delete set null
+            if m.get("midia_id") == midia_id:
+                m["midia_id"] = None
+
+    async def guardar_arquivo(self, caminho, dados, mime):
+        if caminho in self.arquivos:
+            raise RuntimeError("O arquivo já existe no Storage.")
+        self.arquivos[caminho] = (dados, mime)
+
+    async def apagar_arquivo(self, caminho):
+        self.arquivos.pop(caminho, None)
+
+    async def link_arquivo(self, caminho, segundos):
+        return f"https://storage.teste/midias/{caminho}?expira={segundos}"
 
     async def pendentes(self, conversa_id):
         return [m for m in self.mensagens
@@ -342,12 +433,16 @@ class RepoMemoria:
         return sum(float(u["custo_usd"]) for u in self.usos if u["criado_em"] >= desde)
 
     # --- garimpo ---------------------------------------------------------------
+    @staticmethod
+    def _copia_garimpo(g: dict) -> dict:
+        return {k: (list(v) if isinstance(v, list) else v) for k, v in g.items()}
+
     async def garimpo_config(self):
-        return [dict(g, estados=list(g["estados"]), termos=list(g["termos"])) for g in self.garimpo.values()]
+        return [self._copia_garimpo(g) for g in self.garimpo.values()]
 
     async def garimpo_produto(self, produto):
         g = self.garimpo.get(produto)
-        return dict(g, estados=list(g["estados"]), termos=list(g["termos"])) if g else None
+        return self._copia_garimpo(g) if g else None
 
     async def salvar_garimpo(self, produto, campos):
         self.garimpo[produto].update(campos, atualizado_em=_agora())
@@ -381,3 +476,58 @@ class RepoMemoria:
     async def marcar_vistos_garimpo(self, linhas):
         for l in linhas:
             self.vistos[(l["fonte"], l["id_externo"], l["produto"])] = l["resultado"]
+
+    # --- garimpo: base CNPJ ------------------------------------------------------
+    async def cnaes_conhecidos(self, codigos):
+        return {c: self.cnaes[c] for c in codigos if c in self.cnaes}
+
+    async def salvar_cnaes(self, descricoes):
+        self.cnaes.update(descricoes)
+
+    async def total_cnaes(self):
+        return len(self.cnaes)
+
+    async def criar_importacao_cnpj(self, campos):
+        importacao = {"id": str(uuid.uuid4()), "referencia": None, "origem": "agenda", "cnaes": [],
+                      "filtros": {}, "iniciada_em": _agora(), "terminada_em": None, "empresas": 0, "estatisticas": {},
+                      "erro": None, **campos}
+        self.importacoes.append(importacao)
+        return dict(importacao)
+
+    async def atualizar_importacao_cnpj(self, importacao_id, campos):
+        for i in self.importacoes:
+            if i["id"] == importacao_id:
+                i.update(campos)
+
+    async def ultima_importacao_cnpj(self, so_completas):
+        lista = [i for i in self.importacoes
+                 if not so_completas or (i["terminada_em"] and not i["erro"])]
+        return dict(max(lista, key=lambda i: i["iniciada_em"])) if lista else None
+
+    async def salvar_cnpj_empresas(self, linhas):
+        for l in linhas:
+            self.cnpj_empresas[l["cnpj"]] = dict(l)
+
+    async def apagar_cnpj_de_outras_importacoes(self, importacao_id):
+        velhas = [c for c, e in self.cnpj_empresas.items() if e.get("importacao") != importacao_id]
+        for c in velhas:
+            del self.cnpj_empresas[c]
+        return len(velhas)
+
+    def _cnpj_que_faltam(self, produto, cnaes, secundaria, palavras):
+        filtro = {"cnaes": cnaes, "secundaria": secundaria, "palavras": palavras}
+        return [e for e in self.cnpj_empresas.values()
+                if bate(e, filtro) and ("cnpj", e["cnpj"], produto) not in self.vistos]
+
+    async def cnpj_candidatas(self, produto, uf, cnaes, secundaria, palavras, limite):
+        lista = [e for e in self._cnpj_que_faltam(produto, cnaes, secundaria, palavras) if e["uf"] == uf]
+        lista.sort(key=lambda e: (e["cnae_principal"] not in cnaes, not e.get("matriz", True), e["cnpj"]))
+        return [{**e, "atividade": self.cnaes.get(e["cnae_principal"]),
+                 "outras_atividades": [self.cnaes[c] for c in e["cnaes_secundarios"] if c in self.cnaes][:8]}
+                for e in lista[:limite]]
+
+    async def cnpj_restantes(self, produto, cnaes, secundaria, palavras):
+        saida: dict[str, int] = {}
+        for e in self._cnpj_que_faltam(produto, cnaes, secundaria, palavras):
+            saida[e["uf"]] = saida.get(e["uf"], 0) + 1
+        return saida

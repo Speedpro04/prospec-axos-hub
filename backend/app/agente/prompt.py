@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.midia_info import para_o_prompt
+
 NOME_PRODUTO = {
     "programa_atlas": "Programa Atlas",
     "axos_relatorios": "Axos Relatórios",
@@ -17,7 +19,22 @@ NOME_PRODUTO = {
 _DIAS = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
 
-def bloco_fixo(campanha: dict) -> str:
+def _materiais(midias: list[dict] | None) -> str:
+    if not midias:
+        return ""
+    return f"""
+
+<materiais>
+{para_o_prompt(midias)}
+</materiais>
+Arquivos de <materiais>:
+- Use enviar_midia só quando o arquivo ajudar naquele momento da conversa, como o "quando usar" indica. Sem motivo claro, não envie.
+- No máximo um arquivo por resposta e nunca o mesmo duas vezes na conversa.
+- Escreva sempre uma frase curta junto: o texto sai primeiro e o arquivo logo depois. Não cole link do arquivo.
+- Não ofereça nem prometa arquivo que não está na lista."""
+
+
+def bloco_fixo(campanha: dict, midias: list[dict] | None = None) -> str:
     produto = NOME_PRODUTO.get(campanha["produto"], campanha["produto"])
     site = campanha.get("site_url")
     regra_nome = ""
@@ -61,7 +78,7 @@ Limites:
 
 <playbook>
 {campanha.get("roteiro") or "(roteiro ainda não cadastrado: só qualifique com perguntas simples e ofereça a conversa com o Marcos)"}
-</playbook>"""
+</playbook>{_materiais(midias)}"""
 
 
 def bloco_variavel(lead: dict, momento: datetime) -> str:

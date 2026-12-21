@@ -3,27 +3,36 @@ import type { CampanhaCompleta, RespostaSimulada } from "../dados/campanhas";
 import type { Configuracoes, NumeroWhatsapp, QrConexao, Servidor } from "../dados/configuracoes";
 import type { ConfigGarimpo, ServidorGarimpo } from "../dados/garimpo";
 import type { LinhaImportacao, ResumoImportacao } from "../dados/leads";
+import type { Midia } from "../dados/midias";
 import type { Verificacoes } from "../dados/verificacoes";
 import type { Produto } from "./produtos";
 import { supabase } from "./supabase";
 
 export class ErroApi extends Error {}
 
-async function pedir<T>(caminho: string, metodo: "GET" | "POST" | "PATCH" = "GET", corpo?: unknown): Promise<T> {
+/** Arquivo enviado como veio do disco, com cabeçalhos próprios (upload da aba Mídias). */
+interface CorpoBruto {
+  arquivo: Blob;
+  cabecalhos: Record<string, string>;
+}
+
+async function pedir<T>(caminho: string, metodo: "GET" | "POST" | "PATCH" | "DELETE" = "GET", corpo?: unknown, bruto?: CorpoBruto): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   const cabecalhos: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   if (corpo !== undefined) cabecalhos["Content-Type"] = "application/json";
+  if (bruto) Object.assign(cabecalhos, bruto.cabecalhos);
   let r: Response;
   try {
     r = await fetch(caminho, {
       method: metodo,
       headers: cabecalhos,
-      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      body: bruto ? bruto.arquivo : corpo === undefined ? undefined : JSON.stringify(corpo),
     });
   } catch {
     throw new ErroApi("Não consegui falar com o backend. Ele está ligado (porta 8000)?");
   }
+  if (r.status === 413) throw new ErroApi("O arquivo é grande demais para enviar.");
   if (r.status === 502 || r.status === 503 || r.status === 504) {
     throw new ErroApi("O backend não respondeu. Confira se o uvicorn está rodando na porta 8000.");
   }
@@ -66,7 +75,7 @@ export const leadsEmLoteApi = (ids: string[], acao: AcaoLote, campanhaId?: strin
 
 export interface PedidoSimulacao {
   lead: { nome?: string; empresa?: string; cidade?: string };
-  mensagens: { autor: "lead" | "ia"; texto: string }[];
+  mensagens: { autor: "lead" | "ia"; texto: string; midia_id?: string }[];
   /** o roteiro como está na tela, mesmo sem salvar */
   rascunho: { nome_atendente: string; site_url: string | null; objetivo: string; roteiro: string };
 }
@@ -76,6 +85,23 @@ export const editarCampanhaApi = (id: string, campos: Record<string, unknown>) =
   pedir<CampanhaCompleta>(`/api/campanhas/${encodeURIComponent(id)}`, "PATCH", campos);
 export const simularCampanhaApi = (id: string, corpo: PedidoSimulacao) =>
   pedir<RespostaSimulada>(`/api/campanhas/${encodeURIComponent(id)}/simular`, "POST", corpo);
+
+// --- Mídias da campanha ----------------------------------------------------------------
+
+/** Cabeçalho não aceita acento: nome e "quando usar" vão codificados (o backend decodifica). */
+export const enviarMidiaApi = (campanhaId: string, arquivo: File, nome: string, quandoUsar: string) =>
+  pedir<Midia>(`/api/campanhas/${encodeURIComponent(campanhaId)}/midias`, "POST", undefined, {
+    arquivo,
+    cabecalhos: {
+      "Content-Type": arquivo.type || "application/octet-stream",
+      "X-Nome": encodeURIComponent(nome),
+      "X-Arquivo": encodeURIComponent(arquivo.name),
+      "X-Quando-Usar": encodeURIComponent(quandoUsar),
+    },
+  });
+export const editarMidiaApi = (id: string, campos: { nome?: string; quando_usar?: string }) =>
+  pedir<Midia>(`/api/midias/${encodeURIComponent(id)}`, "PATCH", campos);
+export const apagarMidiaApi = (id: string) => pedir<Ok>(`/api/midias/${encodeURIComponent(id)}`, "DELETE");
 
 // --- Configurações ---------------------------------------------------------------------
 
@@ -93,3 +119,4 @@ export const editarGarimpoApi = (produto: Produto, campos: Record<string, unknow
   pedir<ConfigGarimpo>(`/api/garimpo/${produto}`, "PATCH", campos);
 export const rodarGarimpoApi = (produto: Produto) =>
   pedir<{ iniciada: true; uf: string; limite: number }>(`/api/garimpo/${produto}/rodar`, "POST");
+export const atualizarBaseCnpjApi = () => pedir<{ iniciada: true }>("/api/garimpo/cnpj/atualizar", "POST");

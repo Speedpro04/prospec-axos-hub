@@ -138,9 +138,12 @@ class RepoSupabase:
         await self._atualizar("conversas", conversa_id, campos)
 
     # --- mensagens ---------------------------------------------------------
-    async def inserir_mensagem(self, conversa_id, direcao, autor, texto, evolution_id=None, processada=True):
+    async def inserir_mensagem(self, conversa_id, direcao, autor, texto, evolution_id=None, processada=True,
+                               midia_id=None):
         linha = {"conversa_id": conversa_id, "direcao": direcao, "autor": autor, "texto": texto,
                  "evolution_id": evolution_id, "processada": processada}
+        if midia_id:
+            linha["midia_id"] = midia_id
         try:
             r = await self._rodar(lambda: self._t("mensagens").insert(linha).execute())
         except APIError as erro:
@@ -155,6 +158,39 @@ class RepoSupabase:
             .order("criado_em", desc=True).limit(limite)
         )
         return list(reversed(linhas))
+
+    # --- mídias (tabela public.midias e bucket privado "midias") -----------
+    def _bucket(self):
+        return self._db.storage.from_("midias")
+
+    async def midias(self, campanha_id):
+        return await self._varios(self._t("midias").select("*").eq("campanha_id", campanha_id).order("criado_em"))
+
+    async def midia(self, midia_id):
+        return await self._um(self._t("midias").select("*").eq("id", midia_id))
+
+    async def criar_midia(self, campos):
+        r = await self._rodar(lambda: self._t("midias").insert(_serializar(campos)).execute())
+        return _linha(r.data[0])
+
+    async def atualizar_midia(self, midia_id, **campos):
+        await self._atualizar("midias", midia_id, campos)
+
+    async def apagar_midia(self, midia_id):
+        await self._rodar(lambda: self._t("midias").delete().eq("id", midia_id).execute())
+
+    async def guardar_arquivo(self, caminho, dados, mime):
+        await self._rodar(lambda: self._bucket().upload(caminho, dados, {"content-type": mime}))
+
+    async def apagar_arquivo(self, caminho):
+        await self._rodar(lambda: self._bucket().remove([caminho]))
+
+    async def link_arquivo(self, caminho, segundos):
+        r = await self._rodar(lambda: self._bucket().create_signed_url(caminho, segundos))
+        link = r.get("signedURL") or r.get("signedUrl")
+        if not link:
+            raise RuntimeError("O Storage não devolveu o link do arquivo.")
+        return link
 
     async def pendentes(self, conversa_id):
         return await self._varios(
@@ -281,6 +317,8 @@ class RepoSupabase:
             return None
         linha["estados"] = [str(e).strip().upper() for e in linha.get("estados") or []]
         linha["termos"] = list(linha.get("termos") or [])
+        linha["cnaes"] = [str(c).strip() for c in linha.get("cnaes") or []]
+        linha["palavras"] = list(linha.get("palavras") or [])
         return _linha(linha)
 
     @staticmethod
@@ -337,3 +375,66 @@ class RepoSupabase:
             parte = linhas[i:i + 500]
             await self._rodar(lambda: self._t("garimpo_vistos").upsert(
                 parte, on_conflict="fonte,id_externo,produto").execute())
+
+    # --- garimpo: base CNPJ ------------------------------------------------------
+    @staticmethod
+    def _importacao(linha: dict) -> dict:
+        for campo in ("iniciada_em", "terminada_em"):
+            linha[campo] = _dt(linha.get(campo))
+        linha["cnaes"] = [str(c).strip() for c in linha.get("cnaes") or []]
+        linha["referencia"] = (linha.get("referencia") or "").strip() or None
+        return linha
+
+    async def cnaes_conhecidos(self, codigos):
+        if not codigos:
+            return {}
+        linhas = await self._varios(self._t("cnaes").select("codigo,descricao").in_("codigo", list(codigos)))
+        return {l["codigo"].strip(): l["descricao"] for l in linhas}
+
+    async def salvar_cnaes(self, descricoes):
+        linhas = [{"codigo": c, "descricao": d} for c, d in descricoes.items() if len(c) == 7 and c.isdigit()]
+        for i in range(0, len(linhas), 500):
+            parte = linhas[i:i + 500]
+            await self._rodar(lambda: self._t("cnaes").upsert(parte, on_conflict="codigo").execute())
+
+    async def total_cnaes(self):
+        r = await self._rodar(lambda: self._t("cnaes").select("codigo", count="exact").limit(1).execute())
+        return int(r.count or 0)
+
+    async def criar_importacao_cnpj(self, campos):
+        r = await self._rodar(lambda: self._t("cnpj_importacoes").insert(_serializar(campos)).execute())
+        return self._importacao(r.data[0])
+
+    async def atualizar_importacao_cnpj(self, importacao_id, campos):
+        await self._atualizar("cnpj_importacoes", importacao_id, campos)
+
+    async def ultima_importacao_cnpj(self, so_completas):
+        def consulta():
+            q = self._t("cnpj_importacoes").select("*")
+            if so_completas:
+                q = q.not_.is_("terminada_em", "null").is_("erro", "null")
+            return q.order("iniciada_em", desc=True).limit(1).execute()
+        r = await self._rodar(consulta)
+        return self._importacao(r.data[0]) if r.data else None
+
+    async def salvar_cnpj_empresas(self, linhas):
+        for i in range(0, len(linhas), 500):
+            parte = [_serializar(l) for l in linhas[i:i + 500]]
+            await self._rodar(lambda: self._t("cnpj_empresas").upsert(parte, on_conflict="cnpj").execute())
+
+    async def apagar_cnpj_de_outras_importacoes(self, importacao_id):
+        r = await self._rodar(lambda: self._db.rpc(
+            "garimpo_cnpj_apagar_antigas", {"p_importacao": importacao_id}).execute())
+        return int(r.data or 0)
+
+    async def cnpj_candidatas(self, produto, uf, cnaes, secundaria, palavras, limite):
+        r = await self._rodar(lambda: self._db.rpc("garimpo_cnpj_candidatas", {
+            "p_produto": produto, "p_uf": uf, "p_cnaes": list(cnaes), "p_secundaria": secundaria,
+            "p_palavras": list(palavras), "p_limite": limite}).execute())
+        return [dict(l, cnpj=l["cnpj"].strip()) for l in r.data or []]
+
+    async def cnpj_restantes(self, produto, cnaes, secundaria, palavras):
+        r = await self._rodar(lambda: self._db.rpc("garimpo_cnpj_restantes", {
+            "p_produto": produto, "p_cnaes": list(cnaes), "p_secundaria": secundaria,
+            "p_palavras": list(palavras)}).execute())
+        return {l["uf"].strip(): int(l["total"]) for l in r.data or []}

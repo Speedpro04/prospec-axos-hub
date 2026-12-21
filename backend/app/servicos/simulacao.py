@@ -10,6 +10,7 @@ from datetime import datetime
 
 from app.agente.nucleo import Agente
 from app.agente.ferramentas import Contexto
+from app.midia_info import texto_da_mensagem
 from app.repo import Repo, RepoMemoria
 
 CAMPOS_LEAD = ("nome", "empresa", "cidade", "uf", "observacao")
@@ -35,15 +36,21 @@ async def simular(repo: Repo, agente: Agente, modelo: str, campanha: dict, lead:
 
     conversa = await memoria.obter_ou_criar_conversa(ficticio["id"])
     historico = [
-        {"direcao": "entrada" if m["autor"] == "lead" else "saida", "autor": m["autor"], "texto": m["texto"]}
+        {"direcao": "entrada" if m["autor"] == "lead" else "saida", "autor": m["autor"], "texto": m["texto"],
+         "midia_id": m.get("midia_id")}
         for m in mensagens
     ]
 
     async def sem_aviso(*_: str) -> None:
         return None
 
-    ctx = Contexto(repo=memoria, campanha=campanha, lead=ficticio, conversa=conversa, avisar=sem_aviso, simulacao=True)
+    # os arquivos são os da campanha salva (a aba Mídias grava na hora)
+    ctx = Contexto(repo=memoria, campanha=campanha, lead=ficticio, conversa=conversa, avisar=sem_aviso, simulacao=True,
+                   midias=await repo.midias(campanha["id"]),
+                   midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")})
     r = await agente.responder(ctx, historico, momento)
     await registrar(r)
     return {"texto": r.texto, "acoes": r.acoes, "humano": r.humano, "encerrado": r.encerrado,
-            "motivo_parada": r.motivo_parada, "custo_usd": r.custo_usd}
+            "motivo_parada": r.motivo_parada, "custo_usd": r.custo_usd,
+            "midias": [{"id": m["id"], "nome": m["nome"], "tipo": m["tipo"], "texto": texto_da_mensagem(m)}
+                       for m in ctx.midias_para_enviar]}

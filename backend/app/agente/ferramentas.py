@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
+from app.midia_info import ROTULO
 from app.repo import Repo
 
 
@@ -74,6 +75,26 @@ FERRAMENTAS: list[dict] = [
 
 NOMES = {f["name"] for f in FERRAMENTAS}
 
+
+def ferramenta_midia(midias: list[dict]) -> dict:
+    """Só entra quando a campanha tem arquivos. O enum impede id inventado."""
+    return {
+        "name": "enviar_midia",
+        "description": "Envia ao contato um arquivo da campanha (lista em <materiais>), logo depois da sua "
+                       "mensagem de texto. Use só quando o arquivo ajudar naquele momento, como o \"quando usar\" "
+                       "indica. No máximo um por resposta.",
+        "strict": True,
+        "input_schema": _obj({
+            "midia": {"type": "string", "enum": [m["id"] for m in midias],
+                      "description": "O id do arquivo, como aparece em <materiais>."},
+        }),
+    }
+
+
+def lista(ctx: "Contexto") -> list[dict]:
+    """Ferramentas desta conversa: as fixas e, se a campanha tiver arquivos, a de enviar arquivo."""
+    return FERRAMENTAS + [ferramenta_midia(ctx.midias)] if ctx.midias else FERRAMENTAS
+
 Avisar = Callable[..., Awaitable[None]]  # (texto, tipo="handoff")
 
 
@@ -88,6 +109,9 @@ class Contexto:
     acoes: list[dict] = field(default_factory=list)
     humano: bool = False      # a IA para de responder nesta conversa
     encerrado: bool = False   # opt-out ou perdido
+    midias: list[dict] = field(default_factory=list)            # arquivos da campanha
+    midias_enviadas: set[str] = field(default_factory=set)      # ids já enviados nesta conversa
+    midias_para_enviar: list[dict] = field(default_factory=list)  # saem depois do texto desta resposta
 
 
 class EntradaInvalida(ValueError):
@@ -117,11 +141,25 @@ def _rotulo(ctx: Contexto) -> str:
 
 async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
     """Executa a ferramenta e devolve o texto do tool_result."""
-    if nome not in NOMES:
+    if nome not in NOMES and not (nome == "enviar_midia" and ctx.midias):
         raise EntradaInvalida(f"ferramenta desconhecida: {nome}")
     lead_id = ctx.lead["id"]
-    ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
     gravar = not ctx.simulacao
+
+    if nome == "enviar_midia":
+        por_id = {m["id"]: m for m in ctx.midias}
+        midia = por_id[_escolha(entrada, "midia", set(por_id))]
+        if midia["id"] in ctx.midias_enviadas:
+            return "Esse arquivo já foi enviado nesta conversa. Não envie de novo; siga a conversa."
+        if ctx.midias_para_enviar:
+            return "Já vai um arquivo nesta resposta. Se ainda fizer sentido, envie o outro numa próxima."
+        ctx.acoes.append({"ferramenta": nome, "entrada": {"midia": midia["id"], "nome": midia["nome"],
+                                                          "tipo": midia["tipo"]}})
+        ctx.midias_para_enviar.append(midia)
+        return (f'O {ROTULO[midia["tipo"]]} "{midia["nome"]}" vai logo depois da sua mensagem. '
+                "Escreva uma frase curta apresentando o arquivo, sem colar link.")
+
+    ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
 
     if nome == "registrar_qualificacao":
         respostas = entrada.get("respostas")

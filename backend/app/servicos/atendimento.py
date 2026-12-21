@@ -5,6 +5,7 @@
    o Marcos respondeu pelo celular, a conversa vira `humano`.
 3. Opt-out por palavra-chave é tratado sem chamar o modelo.
 4. Espera alguns segundos para juntar mensagens seguidas e chama o agente.
+5. Se a IA escolheu um arquivo da campanha (enviar_midia), ele sai logo depois do texto.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from app.agente.ferramentas import Contexto
 from app.agente.nucleo import Agente
 from app.avisos import TIPOS_AVISO
 from app.horario import agora
+from app.midia_info import LINK_ENVIO_SEG, nome_para_o_lead, texto_da_mensagem
 from app.repo import CONFIG_PADRAO, Repo
 from app.whatsapp.base import EnvioBloqueado, MensagemRecebida, ProviderProtegido
 
@@ -114,6 +116,26 @@ class Atendimento:
             await self.repo.registrar_evento(lead["id"], "erro", {"etapa": "envio", "erro": str(erro)[:500]})
             return False
         await self.repo.inserir_mensagem(conversa["id"], "saida", autor, texto, evolution_id=msg_id)
+        momento = _agora_utc()
+        await self.repo.atualizar_conversa(conversa["id"], ultima_mensagem_em=momento, ultima_saida_em=momento)
+        return True
+
+    async def enviar_midia(self, campanha: dict, lead: dict, conversa: dict, midia: dict) -> bool:
+        """Envia um arquivo da campanha. A Evolution baixa por um link assinado que dura poucos minutos."""
+        try:
+            url = await self.repo.link_arquivo(midia["caminho"], LINK_ENVIO_SEG)
+            msg_id = await self.whatsapp.enviar_midia(campanha["instancia_evolution"], lead["telefone"],
+                                                      midia["tipo"], url, nome_para_o_lead(midia), midia["mime"])
+        except EnvioBloqueado:
+            await self.repo.registrar_evento(lead["id"], "envio_bloqueado_modo_teste", {"midia": midia["nome"]})
+            return False
+        except Exception as erro:
+            log.exception("Falha ao enviar o arquivo %s para %s", midia["id"], lead["telefone"])
+            await self.repo.registrar_evento(lead["id"], "erro", {"etapa": "envio_midia", "midia": midia["nome"],
+                                                                  "erro": type(erro).__name__})
+            return False
+        await self.repo.inserir_mensagem(conversa["id"], "saida", "ia", texto_da_mensagem(midia),
+                                         evolution_id=msg_id, midia_id=midia["id"])
         momento = _agora_utc()
         await self.repo.atualizar_conversa(conversa["id"], ultima_mensagem_em=momento, ultima_saida_em=momento)
         return True
@@ -257,7 +279,9 @@ class Atendimento:
                 return
 
             historico = await self.repo.historico(conversa_id, self.max_historico)
-            ctx = Contexto(repo=self.repo, campanha=campanha, lead=lead, conversa=conversa, avisar=avisar)
+            midias = await self.repo.midias(campanha["id"])
+            ctx = Contexto(repo=self.repo, campanha=campanha, lead=lead, conversa=conversa, avisar=avisar,
+                           midias=midias, midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")})
             try:
                 resultado = await self.agente.responder(ctx, historico, agora(self.fuso))
             except Exception as erro:
@@ -277,8 +301,12 @@ class Atendimento:
 
             if resultado.texto:
                 await asyncio.sleep(random.uniform(0.5, 1.5))
-                if await self.enviar(campanha, lead, conversa, resultado.texto, autor="ia"):
-                    await self.repo.atualizar_conversa(conversa_id, respostas_ia=conversa["respostas_ia"] + 1)
+                if not await self.enviar(campanha, lead, conversa, resultado.texto, autor="ia"):
+                    return  # o texto não saiu: o arquivo também não vai
+                await self.repo.atualizar_conversa(conversa_id, respostas_ia=conversa["respostas_ia"] + 1)
+            for midia in ctx.midias_para_enviar:
+                await asyncio.sleep(random.uniform(1.0, 2.5))
+                await self.enviar_midia(campanha, lead, conversa, midia)
 
     @property
     def agente_modelo(self) -> str:

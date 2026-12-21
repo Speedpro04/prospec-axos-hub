@@ -3,6 +3,7 @@ import { useState, type RefObject } from "react";
 import { Botao } from "../../componentes/ui/Botao";
 import { EstadoVazio, Esqueleto } from "../../componentes/ui/Estados";
 import {
+  anexoDe,
   contarEtapas,
   etapaDe,
   iaDigitando,
@@ -49,7 +50,7 @@ function trecho(c: ResumoConversa): string {
   const u = c.ultima;
   if (!u) return "Sem mensagens ainda";
   const quem = u.autor === "ia" ? "IA: " : u.autor === "humano" ? "Você: " : "";
-  return quem + u.texto;
+  return quem + (anexoDe(u.texto) ?? u.texto);
 }
 
 function ItemConversa({ c, ativa, aoSelecionar }: { c: ResumoConversa; ativa: boolean; aoSelecionar: () => void }) {

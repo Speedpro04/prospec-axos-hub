@@ -1,9 +1,10 @@
 /** Aba Testar: conversa de mentira com a IA, usando o roteiro que está na tela. Nada vai para o WhatsApp. */
-import { Bot, RotateCcw, Send, User } from "lucide-react";
+import { Bot, Paperclip, RotateCcw, Send, User } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { classeCampo } from "../../componentes/CampoSenha";
 import { Botao } from "../../componentes/ui/Botao";
 import { textoAcao, type AcaoSimulada, type Formulario } from "../../dados/campanhas";
+import { anexoDe } from "../../dados/conversas";
 import { acoesCampanha } from "../../dados/fonte";
 import { reais } from "../../lib/formato";
 
@@ -11,6 +12,8 @@ interface Fala {
   autor: "lead" | "ia" | "nota";
   texto: string;
   acoes?: AcaoSimulada[];
+  /** arquivo que a IA "enviou" no teste (vai de volta ao backend para ela não repetir) */
+  midiaId?: string;
 }
 
 const SUGESTOES = ["Quanto custa?", "Como funciona?", "Pode ser terça às 10h", "Não tenho interesse"];
@@ -38,13 +41,16 @@ export function Simulador({ campanhaId, f, sujo }: { campanhaId: string; f: Form
     try {
       const r = await acoesCampanha.simular(campanhaId, {
         lead,
-        mensagens: historico.filter((x): x is Fala & { autor: "lead" | "ia" } => x.autor !== "nota").map(({ autor, texto }) => ({ autor, texto })),
+        mensagens: historico
+          .filter((x): x is Fala & { autor: "lead" | "ia" } => x.autor !== "nota")
+          .map(({ autor, texto, midiaId }) => (midiaId ? { autor, texto, midia_id: midiaId } : { autor, texto })),
         rascunho: { nome_atendente: f.nome_atendente.trim(), site_url: f.site_url.trim() || null, objetivo: f.objetivo.trim(), roteiro: f.roteiro },
       });
       setCusto((c) => c + (r.custo_usd || 0));
       const novas: Fala[] = [];
       if (r.texto) novas.push({ autor: "ia", texto: r.texto, acoes: r.acoes });
       else if (r.acoes.length) novas.push({ autor: "nota", texto: "A IA não respondeu nada ao lead.", acoes: r.acoes });
+      for (const m of r.midias ?? []) novas.push({ autor: "ia", texto: m.texto, midiaId: m.id });
       if (r.humano) {
         setParou("Na conversa de verdade a IA pararia aqui e te avisaria no WhatsApp para você assumir.");
       } else if (r.encerrado) {
@@ -124,7 +130,14 @@ export function Simulador({ campanhaId, f, sujo }: { campanhaId: string; f: Form
                   </span>
                   <p className={`m-0 rounded-axos px-3 py-2 text-sm whitespace-pre-wrap ${x.autor === "lead" ? "bg-destaque" : "border border-borda bg-cartao"}`}>
                     <span className="sr-only">{x.autor === "lead" ? "Lead: " : "IA: "}</span>
-                    {x.texto}
+                    {x.midiaId ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Paperclip size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0 text-ouro" />
+                        {anexoDe(x.texto) ?? x.texto}
+                      </span>
+                    ) : (
+                      x.texto
+                    )}
                   </p>
                 </div>
               )}

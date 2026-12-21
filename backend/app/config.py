@@ -32,10 +32,14 @@ class Config(BaseSettings):
     # Painel e ferramentas internas
     admin_token: str = ""
 
-    # Garimpeiro de leads (Google Places). Sem chave, o garimpo não roda.
+    # Garimpeiro de leads. Fonte Google Maps: sem chave, só ela fica parada.
     google_places_api_key: str = ""
     garimpo_teto_buscas_mes: int = 900  # o Google dá cerca de 1.000 buscas com telefone por mês
     garimpo_hora: int = 7               # a rodada do dia começa a partir desta hora (Brasília)
+    # Fonte Receita Federal (dados abertos de CNPJ): sem chave. A atualização lê cerca de 7 GB.
+    garimpo_cnpj_automatico: bool = True  # baixa sozinho quando a Receita publica um mês novo
+    receita_cnpj_url: str = "https://arquivos.receitafederal.gov.br/public.php/webdav/Dados/Cadastros/CNPJ"
+    receita_cnpj_token: str = "gn672Ad4CF8N6TK"  # código público do compartilhamento da Receita
 
     # Comportamento
     worker_ativo: bool = False

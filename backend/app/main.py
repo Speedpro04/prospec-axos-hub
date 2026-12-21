@@ -15,12 +15,16 @@ Rotas:
 - POST /api/campanhas                 cria campanha, sempre desligada (painel)
 - PATCH /api/campanhas/{id}           edita, liga ou desliga a campanha (painel)
 - POST /api/campanhas/{id}/simular    aba Testar: o agente responde sem WhatsApp, com o roteiro da tela (painel)
+- POST /api/campanhas/{id}/midias     aba Mídias: guarda um arquivo que a IA pode enviar na conversa (painel)
+- PATCH /api/midias/{id}              muda o nome ou o "quando usar" de um arquivo (painel)
+- DELETE /api/midias/{id}             tira o arquivo da campanha (painel)
 - GET  /api/configuracoes/servidor    modo de teste, números liberados e modelo, que só o servidor muda (painel)
 - PATCH /api/configuracoes            número e tipos de aviso, teto do dia, alerta de gasto (painel)
 - GET  /api/whatsapp                  estado, número e perfil de cada instância usada nas campanhas (painel)
 - GET  /api/whatsapp/{inst}/estado    estado de uma instância (o painel consulta enquanto mostra o QR code)
 - POST /api/whatsapp/{inst}/conectar  QR code para reconectar um número desconectado (painel)
-- GET  /api/garimpo/servidor         chave do Google, teto do mês, próximo estado de cada produto (painel)
+- GET  /api/garimpo/servidor         chave do Google, base da Receita, próximo estado de cada produto (painel)
+- POST /api/garimpo/cnpj/atualizar   baixa a base de CNPJ da Receita de novo, em segundo plano (painel)
 - PATCH /api/garimpo/{produto}       liga, desliga e ajusta o garimpo do produto (painel)
 - POST /api/garimpo/{produto}/rodar  roda o garimpo agora, em segundo plano (painel)
 """
@@ -33,6 +37,7 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Literal
+from urllib.parse import unquote
 
 from anthropic import AsyncAnthropic
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -43,6 +48,8 @@ from app.auth_painel import exigir_operador
 from app.config import Config, config
 from app.garimpo import painel as servico_garimpo
 from app.garimpo.avaliacao import Avaliador
+from app.garimpo.cnpj import BaseCnpj
+from app.garimpo.receita import Receita
 from app.garimpo.servico import Garimpeiro
 from app.horario import agora
 from app.logs import proteger_log_de_acesso
@@ -51,6 +58,7 @@ from app.servicos import campanhas as servico_campanhas
 from app.servicos import configuracoes as servico_config
 from app.servicos import numeros as servico_numeros
 from app.servicos import leads as servico_leads
+from app.servicos import midias as servico_midias
 from app.servicos.simulacao import simular as simular_conversa
 from app.servicos.envio import Envio
 from app.servicos.painel import AcaoNegada, AcoesPainel, FalhaEnvio, NaoEncontrado
@@ -72,13 +80,14 @@ def _criar_whatsapp(cfg: Config) -> ProviderProtegido:
 
 
 def _criar_garimpeiro(cfg: Config, repo, cliente_ia, whatsapp) -> Garimpeiro:
-    fonte = None
+    google = None
     if cfg.google_places_api_key:
         from app.garimpo.google import GooglePlaces
 
-        fonte = GooglePlaces(cfg.google_places_api_key)
-    return Garimpeiro(repo, fonte, Avaliador(cliente_ia, cfg.modelo), whatsapp, cfg.fuso,
-                      teto_mes=cfg.garimpo_teto_buscas_mes, hora=cfg.garimpo_hora)
+        google = GooglePlaces(cfg.google_places_api_key)
+    cnpj = BaseCnpj(repo, Receita(cfg.receita_cnpj_token, cfg.receita_cnpj_url), cfg.garimpo_cnpj_automatico)
+    return Garimpeiro(repo, google, Avaliador(cliente_ia, cfg.modelo), whatsapp, cfg.fuso,
+                      teto_mes=cfg.garimpo_teto_buscas_mes, hora=cfg.garimpo_hora, cnpj=cnpj)
 
 
 @asynccontextmanager
@@ -105,10 +114,9 @@ async def ciclo(app: FastAPI):
     tarefas = []
     if cfg.worker_ativo:
         tarefas.append(asyncio.create_task(app.state.envio.rodar_sempre()))
-    if app.state.garimpeiro.fonte is not None:
-        tarefas.append(asyncio.create_task(app.state.garimpeiro.rodar_sempre()))
-    else:
-        log.info("Garimpo parado: falta GOOGLE_PLACES_API_KEY.")
+    tarefas.append(asyncio.create_task(app.state.garimpeiro.rodar_sempre()))
+    if app.state.garimpeiro.google is None:
+        log.info("Garimpo pelo Google Maps parado: falta GOOGLE_PLACES_API_KEY. A Receita Federal funciona.")
     yield
     for tarefa in tarefas:
         tarefa.cancel()
@@ -147,6 +155,7 @@ async def webhook_evolution(token: str, request: Request) -> dict:
 class MensagemSimulada(BaseModel):
     autor: str = Field(pattern="^(lead|ia|humano)$")
     texto: str = Field(min_length=1, max_length=4000)
+    midia_id: str | None = Field(default=None, max_length=64)  # arquivo que a IA já "enviou" no teste
 
 
 class PedidoSimulacao(BaseModel):
@@ -336,6 +345,48 @@ async def simular_no_painel(campanha_id: str, pedido: PedidoSimulacaoPainel, req
                                   agora(config().fuso), pedido.rascunho)
 
 
+# --- Mídias da campanha (painel) -------------------------------------------------------
+
+async def _ler_corpo(request: Request, limite: int) -> bytes:
+    """Lê o arquivo do corpo do pedido sem passar do limite (nem confia só no Content-Length)."""
+    excedeu = HTTPException(status_code=413, detail=f"O arquivo passa de {limite // servico_midias.MB} MB.")
+    tamanho = request.headers.get("content-length", "")
+    if tamanho.isdigit() and int(tamanho) > limite:
+        raise excedeu
+    partes, total = [], 0
+    async for parte in request.stream():
+        total += len(parte)
+        if total > limite:
+            raise excedeu
+        partes.append(parte)
+    return b"".join(partes)
+
+
+@app.post("/api/campanhas/{campanha_id}/midias", dependencies=[Depends(exigir_operador)])
+async def enviar_midia(campanha_id: str, request: Request, x_nome: str = Header(default=""),
+                       x_arquivo: str = Header(default=""), x_quando_usar: str = Header(default="")) -> dict:
+    """O arquivo vai no corpo, como saiu do disco. Nome, nome original e "quando usar" vão nos
+    cabeçalhos, codificados com encodeURIComponent (cabeçalho não aceita acento)."""
+    dados = await _ler_corpo(request, servico_midias.LIMITE_UPLOAD)
+    return await _acao(servico_midias.enviar(request.app.state.repo, campanha_id, dados, unquote(x_nome)[:300],
+                                             unquote(x_quando_usar)[:1000], unquote(x_arquivo)[:300]))
+
+
+class EdicaoMidia(BaseModel):
+    nome: str | None = Field(default=None, max_length=300)
+    quando_usar: str | None = Field(default=None, max_length=1000)
+
+
+@app.patch("/api/midias/{midia_id}", dependencies=[Depends(exigir_operador)])
+async def editar_midia(midia_id: str, pedido: EdicaoMidia, request: Request) -> dict:
+    return await _acao(servico_midias.editar(request.app.state.repo, midia_id, pedido.nome, pedido.quando_usar))
+
+
+@app.delete("/api/midias/{midia_id}", dependencies=[Depends(exigir_operador)])
+async def apagar_midia(midia_id: str, request: Request) -> dict:
+    return await _acao(servico_midias.apagar(request.app.state.repo, midia_id))
+
+
 # --- Configurações (painel) ------------------------------------------------------------
 
 class EdicaoConfiguracoes(BaseModel):
@@ -394,14 +445,24 @@ Produto = Literal["programa_atlas", "axos_relatorios"]
 class EdicaoGarimpo(BaseModel):
     ativo: bool | None = None
     campanha_id: str | None = None
+    fonte: Literal["cnpj", "google_maps"] | None = None
     estados: list[str] | None = Field(default=None, max_length=27)
     termos: list[str] | None = Field(default=None, max_length=20)
     buscas_por_dia: int | None = Field(default=None, ge=1, le=60)
+    cnaes: list[str] | None = Field(default=None, max_length=30)
+    cnae_secundaria: bool | None = None
+    palavras: list[str] | None = Field(default=None, max_length=30)
+    empresas_por_dia: int | None = Field(default=None, ge=10, le=500)
 
 
 @app.get("/api/garimpo/servidor", dependencies=[Depends(exigir_operador)])
 async def garimpo_servidor(request: Request) -> dict:
     return await servico_garimpo.servidor(request.app.state.garimpeiro)
+
+
+@app.post("/api/garimpo/cnpj/atualizar", dependencies=[Depends(exigir_operador)])
+async def atualizar_base_cnpj(request: Request) -> dict:
+    return await _acao(servico_garimpo.atualizar_base(request.app.state.garimpeiro))
 
 
 @app.patch("/api/garimpo/{produto}")

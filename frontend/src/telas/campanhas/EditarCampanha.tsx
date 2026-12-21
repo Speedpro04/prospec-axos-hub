@@ -21,6 +21,7 @@ import { acoesCampanha, carregarCampanhas } from "../../dados/fonte";
 import { PRODUTOS, infoProduto, produtoPorSlug, type Produto } from "../../lib/produtos";
 import { useAvisoAoSair } from "../../lib/useAvisoAoSair";
 import { useCarga } from "../../lib/useCarga";
+import { AbaMidias } from "./AbaMidias";
 import { AbaEnvio, AbaFollowup, AbaGeral, AbaRoteiro } from "./CamposCampanha";
 import { Interruptor } from "./Interruptor";
 import { Simulador } from "./Simulador";
@@ -30,8 +31,12 @@ const ABAS: { id: Aba; rotulo: string }[] = [
   { id: "roteiro", rotulo: "Roteiro" },
   { id: "envio", rotulo: "Envio" },
   { id: "followup", rotulo: "Follow-up" },
+  { id: "midias", rotulo: "Mídias" },
   { id: "testar", rotulo: "Testar" },
 ];
+
+/** Mídias e Testar precisam da campanha criada. */
+const SO_DEPOIS_DE_CRIAR = new Set<Aba>(["midias", "testar"]);
 
 const SALVO = "Salvo. As mudanças valem para as próximas mensagens.";
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -91,7 +96,7 @@ function Editor({ campanha: inicial, todas }: { campanha: CampanhaCompleta | nul
   const abasRef = useRef<(HTMLButtonElement | null)[]>([]);
 
   const pedida = params.get("aba") as Aba | null;
-  const aba: Aba = pedida && ABAS.some((a) => a.id === pedida) && !(nova && pedida === "testar") ? pedida : "geral";
+  const aba: Aba = pedida && ABAS.some((a) => a.id === pedida) && !(nova && SO_DEPOIS_DE_CRIAR.has(pedida)) ? pedida : "geral";
   const irPara = (a: Aba) =>
     setParams(
       (p) => {
@@ -181,7 +186,7 @@ function Editor({ campanha: inicial, todas }: { campanha: CampanhaCompleta | nul
   };
 
   // setas, Home e End entre as abas (padrão de tablist)
-  const visiveis = ABAS.filter((a) => !(nova && a.id === "testar"));
+  const visiveis = ABAS.filter((a) => !(nova && SO_DEPOIS_DE_CRIAR.has(a.id)));
   const teclaAba = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const mapa: Record<string, number> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: visiveis.length - 1 };
     if (!(e.key in mapa)) return;
@@ -266,6 +271,7 @@ function Editor({ campanha: inicial, todas }: { campanha: CampanhaCompleta | nul
         {aba === "roteiro" && <AbaRoteiro {...props} />}
         {aba === "envio" && <AbaEnvio {...props} />}
         {aba === "followup" && <AbaFollowup {...props} />}
+        {aba === "midias" && campanha && <AbaMidias campanhaId={campanha.id} />}
         {aba === "testar" && campanha && <Simulador campanhaId={campanha.id} f={f} sujo={sujo} />}
       </div>
 

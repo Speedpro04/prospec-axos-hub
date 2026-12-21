@@ -40,7 +40,7 @@ interface PropsCampo {
 }
 
 /** Rótulo, ajuda e erro ligados ao campo (aria-describedby). */
-function Campo({ id, rotulo, ajuda, erro, children, className = "" }: PropsCampo) {
+export function Campo({ id, rotulo, ajuda, erro, children, className = "" }: PropsCampo) {
   const descritos = [ajuda ? `${id}-ajuda` : "", erro ? `${id}-erro` : ""].filter(Boolean).join(" ");
   return (
     <div className={`flex flex-col gap-1.5 ${className}`}>

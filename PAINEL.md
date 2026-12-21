@@ -271,6 +271,7 @@ Também há o botão "Nova campanha".
   - intervalo mínimo e máximo entre envios;
   - aquecimento automático (liga/desliga).
 - **Follow-up**: dias do 1º e do 2º lembrete, ou desligar.
+- **Mídias** (21/12/2026): arquivos que a IA pode enviar na conversa (imagem, vídeo, áudio e PDF), cada um com o "quando usar".
 - **Testar**: simulador de conversa. O Marcos escreve como se fosse o lead e vê a resposta da IA com esse roteiro, sem enviar nada no WhatsApp. Serve para ajustar o roteiro com segurança.
 
 Salvar mostra o aviso "As mudanças valem para as próximas mensagens".
@@ -287,6 +288,14 @@ Como funciona (20/12/2026):
   - horário com pausa de almoço opcional e os dias da semana;
   - intervalo em minutos (o banco guarda em segundos). Avisa quando o horário e o intervalo não comportam o limite do dia.
 - **Follow-up**: liga/desliga, 1º lembrete e 2º lembrete opcional, contados da primeira mensagem (até 30 dias).
+- **Mídias** (21/12/2026, só em campanha já criada, endereço `?aba=midias`):
+  - explica no topo que a IA envia durante a conversa, depois que o lead responde, e que a primeira mensagem e os lembretes seguem só com texto;
+  - área de enviar arquivo: arrastar e soltar ou o botão "Escolher arquivo". Aceita imagem JPG ou PNG até 5 MB, vídeo MP4, áudio MP3, OGG ou M4A e PDF até 16 MB, até 10 por campanha. O painel confere antes e o backend confere de novo pelo conteúdo;
+  - ao escolher, abre "Arquivo novo" com o nome (é o que o lead vê) e "Quando a IA deve enviar" (de 5 a 300 caracteres, com uma sugestão por tipo);
+  - lista com tipo, tamanho e data, e as ações Ver (prévia da imagem, do vídeo e do áudio; o PDF abre em outra aba, por link assinado de 1 hora), Editar e Tirar (pede confirmação: quem já recebeu continua com o arquivo);
+  - grava na hora, fora da barra "Mudanças não salvas" da campanha.
+- **Testar** com arquivos: quando a IA escolhe um, aparece "Enviaria o arquivo: Nome" e o anexo na conversa de teste. Nada sai pelo WhatsApp.
+- **Conversas**: a mensagem que levou um arquivo aparece com um clipe ("Arquivo enviado: Apresentação (PDF)").
 - **Testar**: o lead de teste é editável e o teste usa o roteiro que está na tela, mesmo sem salvar. As ações que a IA faria aparecem no condicional ("Passaria para você: pediu preço"). Respostas prontas para testar as travas: "Quanto custa?", "Não tenho interesse". Nada é gravado na conversa; só o custo da IA entra em `uso_ia`, marcado com a campanha, e aparece nas Medições.
 - Os erros aparecem ao salvar: o painel abre a aba do primeiro erro, põe o foco no campo e marca as abas com erro. O backend confere tudo de novo.
 - Mudanças sem salvar: a barra "Mudanças não salvas" fica presa no pé da tela, com Descartar e Salvar. Clicar em outro item do menu pergunta antes de sair, e fechar a aba dispara o aviso do navegador. O botão Voltar do navegador não pergunta (o roteador do painel não permite segurar essa navegação).
@@ -316,22 +325,25 @@ Como funciona (20/12/2026):
 
 ### 4.7 Garimpo
 
-Construída em 20/12/2026, rota `/garimpo` (ícone de picareta no menu, depois de Campanhas). Regras do garimpeiro em `AGENT.md`, seção 12.
+Construída em 20/12/2026, rota `/garimpo` (ícone de picareta no menu, depois de Campanhas); fonte CNPJ em 21/12/2026. Regras do garimpeiro em `AGENT.md`, seção 12.
 
 - **Topo**: o que o garimpo faz em uma frase e o botão "Ver leads novos" (Leads filtrado por Novo).
-- **Resumo do servidor** (só leitura, `GET /api/garimpo/servidor`): buscas no Google no mês contra o teto, com barra; hora da rodada automática; e se o teto aguenta até o fim do mês com o que está ligado. Sem a `GOOGLE_PLACES_API_KEY`, o cartão fica com borda dourada e explica onde pôr a chave. Sem o backend, avisa que dá para editar mas não para rodar.
+- **Base da Receita Federal** (`GET /api/garimpo/servidor`): mês da base (e aviso quando a Receita já publicou um mais novo), empresas na base, quando foi atualizada, hora da rodada automática e se a base se atualiza sozinha. Botão **Atualizar a base** (`POST /api/garimpo/cnpj/atualizar`), com confirmação: cerca de 7 GB e perto de uma hora, sem custo. Durante a atualização, barra de progresso com a etapa. Se a última falhou, mostra quando e por quê. Sem base, borda dourada.
+- **Google Maps** (só quando algum produto usa o Google): buscas no mês contra o teto, com barra, e se o teto aguenta até o fim do mês com o que está ligado. Sem a `GOOGLE_PLACES_API_KEY`, borda dourada e onde pôr a chave.
+- Sem o backend, avisa que dá para editar mas não para rodar nem atualizar a base.
 - **Um cartão por produto**, com etiqueta Ligado, Desligado ou Rodando:
   - **Rodar todo dia** (liga e desliga a rotina);
   - **Campanha que recebe os leads**, só as do mesmo produto (as pausadas aparecem marcadas). O WhatsApp é conferido no número dessa campanha;
-  - **Estados**: os 27 em botões de liga e desliga, com os atalhos Todos, Litoral (os 17 com mar) e Limpar. O próximo estado da fila ganha um contorno dourado e aparece escrito embaixo;
-  - **Termos de busca**: um por linha, até 10, de 2 a 60 letras;
-  - **Buscas por dia**: 1 a 60, com as usadas hoje;
-  - **Rodar agora**: começa uma rodada em segundo plano no próximo estado. Fica desligado, com o motivo escrito, quando há mudança sem salvar, falta a chave, já está rodando ou as buscas do dia acabaram.
-  - Salvar e Descartar aparecem só com mudança. Para ligar, a tela exige campanha, estado e termo; o backend confere de novo.
-- **Rodadas recentes**: as 40 últimas, da mais nova para a mais antiga: quando (e se foi automática ou pelo painel), produto, estado, buscas, encontradas, **novos leads**, o que ficou de fora (fora do perfil, sem WhatsApp, sem telefone, já vistas, pediram para sair), custo da IA em reais e a situação (Terminada, Rodando, Com aviso, Falhou), com o motivo do aviso ou da falha.
-- Enquanto uma rodada corre, o resumo e o histórico se atualizam a cada 5 segundos.
+  - **De onde vêm as empresas**: Receita Federal (CNPJ) ou Google Maps. Os campos da outra fonte ficam guardados;
+  - **Estados**: os 27 em botões de liga e desliga, com os atalhos Todos, Litoral (os 17 com mar) e Limpar. O próximo estado da fila ganha um contorno dourado e aparece escrito embaixo. Na Receita, mostra quantas empresas faltam avaliar nos estados e quais já foram avaliados por completo;
+  - Receita: **Atividades (CNAE)**, escolhidas numa busca por código ou nome (até 20); **Contar também a atividade secundária**; **Palavras no nome** (opcional, até 20, de 2 a 40 letras); **Empresas por dia** (10 a 500, com as avaliadas hoje). Se a base foi baixada antes do filtro, aviso para atualizar a base;
+  - Google: **Termos de busca** (um por linha, até 10, de 2 a 60 letras) e **Buscas por dia** (1 a 60, com as usadas hoje);
+  - **Rodar agora**: começa uma rodada em segundo plano no próximo estado. Fica desligado, com o motivo escrito, quando há mudança sem salvar, já está rodando, falta a chave (Google), falta a base ou ela não cobre o filtro (Receita), o limite do dia acabou ou todos os estados já foram avaliados.
+  - Salvar e Descartar aparecem só com mudança. Para ligar, a tela exige campanha, estado e, conforme a fonte, atividade ou termo; o backend confere de novo.
+- **Rodadas recentes**: as 40 últimas, da mais nova para a mais antiga: quando (e se foi automática ou pelo painel), produto, estado e fonte, buscas no Google, encontradas, **novos leads**, o que ficou de fora (fora do perfil, sem WhatsApp, sem telefone, já vistas, pediram para sair), custo da IA em reais e a situação (Terminada, Rodando, Com aviso, Falhou), com o motivo do aviso ou da falha.
+- Enquanto uma rodada ou a atualização da base corre, o resumo e o histórico se atualizam a cada 5 segundos.
 - Sair com mudança sem salvar pergunta antes, como em Campanhas.
-- Em Leads, a ficha mostra a origem "garimpo (Google Maps)".
+- Em Leads, a ficha mostra a origem "garimpo (Receita Federal)" ou "garimpo (Google Maps)".
 
 ## 5. Componentes
 

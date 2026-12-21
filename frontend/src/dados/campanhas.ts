@@ -239,7 +239,7 @@ export function mudancas(original: Formulario, atual: Formulario): Record<string
   return Object.fromEntries(Object.entries(b).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(a[k])));
 }
 
-export type Aba = "geral" | "roteiro" | "envio" | "followup" | "testar";
+export type Aba = "geral" | "roteiro" | "envio" | "followup" | "midias" | "testar";
 export type Erros = Partial<Record<keyof Formulario, string>>;
 
 /** Em qual aba fica cada campo (para levar o Marcos até o erro). */
@@ -313,12 +313,22 @@ export interface AcaoSimulada {
   entrada: Record<string, unknown>;
 }
 
+export interface MidiaSimulada {
+  id: string;
+  nome: string;
+  tipo: string;
+  /** como fica na conversa: "[arquivo enviado: Apresentação (PDF)]" */
+  texto: string;
+}
+
 export interface RespostaSimulada {
   texto: string | null;
   acoes: AcaoSimulada[];
   humano: boolean;
   encerrado: boolean;
   custo_usd: number;
+  /** arquivos que a IA enviaria logo depois do texto */
+  midias?: MidiaSimulada[];
 }
 
 /** O que a IA faria de verdade, no condicional (no simulador nada acontece). */
@@ -336,6 +346,8 @@ export function textoAcao(a: AcaoSimulada): string {
       return `Registraria opt-out${motivo}`;
     case "marcar_perdido":
       return `Marcaria como perdido${motivo}`;
+    case "enviar_midia":
+      return `Enviaria o arquivo${typeof e.nome === "string" && e.nome ? `: ${e.nome}` : ""}`;
     default:
       return a.ferramenta;
   }

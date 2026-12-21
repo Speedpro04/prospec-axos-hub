@@ -1,7 +1,7 @@
 import { Pickaxe } from "lucide-react";
 import { ErroCarga, EstadoVazio, Esqueleto } from "../../componentes/ui/Estados";
 import { Etiqueta } from "../../componentes/ui/Etiqueta";
-import { nomeEstado, situacaoRodada, textoDescartes, type RodadaGarimpo } from "../../dados/garimpo";
+import { nomeEstado, nomeFonte, situacaoRodada, textoDescartes, type RodadaGarimpo } from "../../dados/garimpo";
 import { diaCurto, diaDe, hora, numero, reais } from "../../lib/formato";
 import { infoProduto } from "../../lib/produtos";
 import type { Carga } from "../../lib/useCarga";
@@ -30,7 +30,7 @@ export function Historico({ carga }: { carga: Carga<RodadaGarimpo[]> & { recarre
             <th scope="col" className="px-4 py-3 font-medium">Quando</th>
             <th scope="col" className="px-4 py-3 font-medium">Produto</th>
             <th scope="col" className="px-4 py-3 font-medium">Estado</th>
-            <th scope="col" className="px-4 py-3 text-right font-medium">Buscas</th>
+            <th scope="col" className="px-4 py-3 text-right font-medium">Buscas no Google</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Encontradas</th>
             <th scope="col" className="px-4 py-3 text-right font-medium">Novos leads</th>
             <th scope="col" className="min-w-64 px-4 py-3 font-medium">Ficaram de fora</th>
@@ -48,8 +48,20 @@ export function Historico({ carga }: { carga: Carga<RodadaGarimpo[]> & { recarre
                   <span className="block text-xs text-suave">{r.origem === "painel" ? "Pelo painel" : "Automática"}</span>
                 </td>
                 <td className="px-4 py-3 whitespace-nowrap">{infoProduto(r.produto).nome}</td>
-                <td className="px-4 py-3 whitespace-nowrap">{nomeEstado(r.uf)}</td>
-                <td className="px-4 py-3 text-right tabular-nums">{numero(r.buscas)}</td>
+                <td className="px-4 py-3 whitespace-nowrap">
+                  {nomeEstado(r.uf)}
+                  <span className="block text-xs text-suave">{nomeFonte(r.fonte)}</span>
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums">
+                  {r.fonte === "cnpj" ? (
+                    <>
+                      <span aria-hidden="true">-</span>
+                      <span className="sr-only">Não usa o Google</span>
+                    </>
+                  ) : (
+                    numero(r.buscas)
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right tabular-nums">{numero(r.encontradas)}</td>
                 <td className="px-4 py-3 text-right font-semibold tabular-nums">{numero(r.novos)}</td>
                 <td className="px-4 py-3 text-suave">{r.terminada_em ? textoDescartes(r) : "..."}</td>

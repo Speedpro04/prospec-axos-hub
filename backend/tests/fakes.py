@@ -46,3 +46,9 @@ class EvolutionFalsa:
         msg_id = f"SAIDA{next(self._ids)}"
         self.enviadas.append({"instancia": instancia, "telefone": telefone, "texto": texto, "id": msg_id})
         return msg_id
+
+    async def enviar_midia(self, instancia, telefone, tipo, url, nome_arquivo, mime):
+        msg_id = f"SAIDA{next(self._ids)}"
+        self.enviadas.append({"instancia": instancia, "telefone": telefone, "midia": tipo, "url": url,
+                              "nome_arquivo": nome_arquivo, "mime": mime, "id": msg_id})
+        return msg_id

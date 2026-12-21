@@ -20,9 +20,23 @@ class MensagemRecebida:
     nome_contato: str | None = None
 
 
+# O que o webhook devolve no eco de um arquivo enviado sem legenda (ver evolution._texto).
+ECO_MIDIA = {
+    "imagem": "[o contato enviou um(a) imagem]",
+    "video": "[o contato enviou um(a) vídeo]",
+    "documento": "[o contato enviou um(a) documento]",
+    "audio": "[o contato enviou um áudio]",
+}
+
+
 class Provider(Protocol):
     async def enviar_texto(self, instancia: str, telefone: str, texto: str, digitando_ms: int = 0) -> str | None:
         """Envia e devolve o id da mensagem no provedor."""
+        ...
+
+    async def enviar_midia(self, instancia: str, telefone: str, tipo: str, url: str, nome_arquivo: str,
+                           mime: str) -> str | None:
+        """Envia um arquivo (imagem, vídeo, áudio ou documento) baixado de `url`. Devolve o id."""
         ...
 
 
@@ -85,6 +99,20 @@ class ProviderProtegido:
         agora = time.monotonic()
         self._enviados[(telefone, texto.strip())] = agora
         msg_id = await self._real.enviar_texto(instancia, telefone, texto, digitando_ms)
+        if msg_id:
+            self._ids[msg_id] = agora
+        return msg_id
+
+    async def enviar_midia(self, instancia: str, telefone: str, tipo: str, url: str, nome_arquivo: str,
+                           mime: str) -> str | None:
+        if not self.pode_enviar(telefone):
+            log.warning("Modo de teste: envio de arquivo para %s bloqueado (fora da lista de permitidos).", telefone)
+            raise EnvioBloqueado(telefone)
+        self._limpar()
+        agora = time.monotonic()
+        # o eco pode chegar antes da resposta da Evolution: guarda o texto que o webhook vai mostrar
+        self._enviados[(telefone, ECO_MIDIA[tipo])] = agora
+        msg_id = await self._real.enviar_midia(instancia, telefone, tipo, url, nome_arquivo, mime)
         if msg_id:
             self._ids[msg_id] = agora
         return msg_id

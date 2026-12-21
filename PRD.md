@@ -65,10 +65,9 @@ Cada produto vira uma **campanha** no sistema, com público, roteiro e objetivo 
 - **Handoff**: o Marcos assume a conversa pelo painel ou respondendo pelo próprio celular; a IA para naquela conversa.
 - **Painel**: funil, leads, caixa de conversas, campanhas, configurações.
 - **Notificação**: avisar o Marcos no WhatsApp pessoal quando um lead quente aparece ou uma call é agendada.
-- **Garimpo** (adiantado em 20/12/2026): busca diária de empresas no Google Maps pela API oficial do Google Places, um estado por dia em rodízio, para cada produto. A IA filtra o perfil, o backend confere o WhatsApp e quem passa entra em Leads como `novo`, para o Marcos revisar. Nada é enviado pelo garimpo. Detalhes em `AGENT.md`, seção 12, e `PAINEL.md`, seção 4.7.
+- **Garimpo** (adiantado em 20/12/2026; fonte CNPJ em 21/12/2026): busca diária de empresas, um estado por dia em rodízio, para cada produto. Cada produto escolhe a fonte: o **cadastro de CNPJ da Receita Federal** (dados abertos, sem custo por busca; padrão) ou o **Google Maps** pela API oficial do Google Places. A IA filtra o perfil, o backend confere o WhatsApp e quem passa entra em Leads como `novo`, para o Marcos revisar. Nada é enviado pelo garimpo. Detalhes em `AGENT.md`, seção 12, e `PAINEL.md`, seção 4.7.
 
 ### Fora (por enquanto)
-- Busca de leads por CNPJ (base da Receita Federal): fica para depois do Google Maps; o garimpo já nasce com espaço para outra fonte.
 - Áudio (transcrição e resposta com a voz clonada do Marcos pelo ElevenLabs). Já especificado em `AGENT.md`, seção 11; quando entra está em aberto. Os áudios de `C:\audio-prospecção` ficam para depois.
 - WhatsApp Cloud API oficial. A camada de provider já nasce trocável, mas só a Evolution é implementada.
 - Multiusuário e equipe de vendas: só o Marcos no MVP.
@@ -93,6 +92,7 @@ Cada produto vira uma **campanha** no sistema, com público, roteiro e objetivo 
 | RF13 | Follow-ups automáticos param assim que o lead responde. |
 | RF14 | O painel mostra o funil por campanha e por período. |
 | RF15 | Cada chamada ao modelo grava os tokens usados (entrada, saída, cache) para calcular o custo. |
+| RF16 | Cada campanha tem uma biblioteca de até 10 arquivos (imagem, vídeo, áudio e PDF) com o "quando usar". Só a IA envia, na conversa, depois que o lead responde; a primeira mensagem e os lembretes seguem só com texto (21/12/2026). |
 
 ## 7. Requisitos não funcionais
 
@@ -134,13 +134,17 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 | `campanhas` | id, nome, produto (`programa_atlas` / `axos_relatorios`), nome_atendente, site_url, roteiro, objetivo, limite_diario, janela_inicio, janela_fim, intervalo_min, intervalo_max, ativa, instancia_evolution |
 | `leads` | id, campanha_id, nome, telefone (E.164, único), empresa, cidade, uf, observacao, status, score, origem, criado_em |
 | `conversas` | id, lead_id, modo (`ia` / `humano` / `pausada`), ultima_mensagem_em, followups_enviados |
-| `mensagens` | id, conversa_id, direcao (`entrada` / `saida`), autor (`lead` / `ia` / `humano`), texto, evolution_id (único), criado_em |
+| `mensagens` | id, conversa_id, direcao (`entrada` / `saida`), autor (`lead` / `ia` / `humano`), texto, evolution_id (único), midia_id, criado_em |
+| `midias` | id, campanha_id, tipo (`imagem` / `video` / `audio` / `documento`), nome, quando_usar, caminho (no bucket privado `midias` do Storage), mime, tamanho_bytes, criado_em |
 | `eventos` | id, lead_id, tipo (qualificou, agendou, handoff, optout, erro...), dados (jsonb), criado_em |
 | `optout` | telefone (PK), motivo, criado_em |
 | `uso_ia` | id, conversa_id, modelo, tokens_entrada, tokens_saida, tokens_cache, custo_usd, criado_em |
-| `garimpo` | produto (PK), ativo, campanha_id, estados, termos, buscas_por_dia, atualizado_em, atualizado_por |
+| `garimpo` | produto (PK), ativo, campanha_id, fonte (`cnpj` / `google_maps`), estados, termos, buscas_por_dia, cnaes, cnae_secundaria, palavras, empresas_por_dia, atualizado_em, atualizado_por |
 | `garimpo_rodadas` | id, produto, uf, fonte, origem (`agenda` / `painel`), iniciada_em, terminada_em, buscas, encontradas, novos, repetidos, sem_telefone, sem_whatsapp, optout, fora_do_perfil, custo_ia_usd, erro |
 | `garimpo_vistos` | fonte, id_externo, produto (PK composta), resultado, visto_em (só o backend lê) |
+| `cnaes` | codigo (PK, 7 números), descricao: a tabela de atividades da Receita |
+| `cnpj_importacoes` | id, referencia (mês AAAA-MM), origem (`agenda` / `painel` / `linha_de_comando`), cnaes, filtros, iniciada_em, terminada_em, empresas, estatisticas, erro |
+| `cnpj_empresas` | cnpj (PK), razao_social, nome_fantasia, nome_busca, matriz, cnae_principal, cnaes_secundarios, uf, cidade, endereco, cep, telefones, natureza, porte, inicio, referencia, importacao (só o backend lê) |
 
 **Status do lead:** `novo → na_fila → abordado → respondeu → qualificado → agendado`, com saídas `sem_resposta`, `perdido` e `optout`.
 
@@ -151,7 +155,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 3. **Conversas**: lista à esquerda, chat à direita (estilo WhatsApp, cores Axos); botões *Assumir*, *Devolver à IA*, *Encerrar*; resumo do lead ao lado.
 4. **Campanhas**: roteiro, objetivo, limites, horário, ligar e pausar.
 5. **Configurações**: instância Evolution, número de aviso do Marcos, limites globais, custo do mês.
-6. **Garimpo**: liga e desliga a busca diária por produto, campanha de destino, estados, termos, buscas por dia e o histórico das rodadas.
+6. **Garimpo**: liga e desliga a busca diária por produto, campanha de destino, fonte (Receita Federal ou Google Maps), estados, atividades e palavras (Receita) ou termos e buscas por dia (Google), a situação da base da Receita e o histórico das rodadas.
 
 ## 11. Fases
 
@@ -160,7 +164,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 | 1 | Banco + backend + agente | Uma conversa completa com o número de teste do Marcos, do envio ao agendamento, gravada no Supabase |
 | 2 | Painel | O Marcos importa leads, acompanha e assume conversas sem abrir o Supabase |
 | 3 | Piloto real | 30 dias, 1 campanha por produto, métricas da seção 4 medidas |
-| 4 | Extras | Busca de leads por CNPJ, áudio, Cloud API oficial (a busca no Google Maps foi adiantada em 20/12/2026) |
+| 4 | Extras | Áudio, Cloud API oficial (o garimpo no Google Maps foi adiantado em 20/12/2026 e o por CNPJ em 21/12/2026) |
 
 ## 12. Riscos
 

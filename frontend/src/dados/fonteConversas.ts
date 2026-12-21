@@ -63,7 +63,7 @@ export async function carregarDetalheSupabase(conversaId: string, leadId: string
     todas<Mensagem>((de, ate) =>
       supabase
         .from("mensagens")
-        .select("id, direcao, autor, texto, criado_em, processada")
+        .select("id, direcao, autor, texto, criado_em, processada, midia_id")
         .eq("conversa_id", conversaId)
         .order("criado_em")
         .range(de, ate),

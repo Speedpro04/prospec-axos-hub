@@ -8,6 +8,7 @@ import { numerosDe, type AcaoSimulada, type CampanhaCompleta, type RespostaSimul
 import { entradaDemo } from "./demo";
 import { campanhasDaDemo } from "./demoCampanhasDados";
 import { listarLeadsDemo } from "./demoLeads";
+import type { Midia } from "./midias";
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let sequencia = 0;
@@ -80,12 +81,14 @@ export async function editarCampanhaDemo(id: string, campos: Record<string, unkn
 const PRECO = /pre[cç]o|quanto custa|valor|mensalidade/i;
 const SAIR = /n[aã]o tenho interesse|pare|parar|sair|remover|n[aã]o quero/i;
 const ACEITE = /pode ser|bora|vamos|amanh[aã]|ter[cç]a|quinta|segunda|sexta|quarta|\d+h/i;
+const MATERIAL = /material|apresenta[cç][aã]o|v[ií]deo|pdf|cat[aá]logo|mostrar|ver como/i;
 
 /** Responde seguindo as perguntas numeradas do roteiro, uma por vez. */
 export async function simularDemo(
   campanha: Pick<CampanhaCompleta, "nome_atendente" | "roteiro" | "produto" | "objetivo">,
   lead: { nome?: string; empresa?: string },
-  mensagens: { autor: "lead" | "ia"; texto: string }[],
+  mensagens: { autor: "lead" | "ia"; texto: string; midia_id?: string }[],
+  midias: Midia[] = [],
 ): Promise<RespostaSimulada> {
   await espera(700);
   const custo = 0.0012;
@@ -109,6 +112,17 @@ export async function simularDemo(
   const acao = (ferramenta: string, entrada: Record<string, unknown>): AcaoSimulada[] => [{ ferramenta, entrada }];
   if (SAIR.test(ultima)) {
     return { texto: "Tudo certo, não vou mais te enviar mensagens. Obrigado pela atenção!", acoes: acao("registrar_optout", { motivo: "pediu para parar" }), humano: false, encerrado: true, custo_usd: custo };
+  }
+  const enviadas = new Set(mensagens.map((m) => m.midia_id).filter(Boolean));
+  const arquivo = MATERIAL.test(ultima) ? midias.find((m) => !enviadas.has(m.id)) : undefined;
+  if (arquivo) {
+    const rotulo = { imagem: "imagem", video: "vídeo", audio: "áudio", documento: "PDF" }[arquivo.tipo];
+    return {
+      texto: "Claro, te mando agora.",
+      acoes: acao("enviar_midia", { midia: arquivo.id, nome: arquivo.nome, tipo: arquivo.tipo }),
+      humano: false, encerrado: false, custo_usd: custo,
+      midias: [{ id: arquivo.id, nome: arquivo.nome, tipo: arquivo.tipo, texto: `[arquivo enviado: ${arquivo.nome} (${rotulo})]` }],
+    };
   }
   if (PRECO.test(ultima)) {
     return { texto: null, acoes: acao("transferir_para_humano", { motivo: "pediu preço", urgencia: "alta" }), humano: true, encerrado: false, custo_usd: custo };

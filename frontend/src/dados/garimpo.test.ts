@@ -4,12 +4,17 @@ import {
   LITORAL,
   diasDeTeto,
   formDe,
+  formatarCnae,
+  mesLegivel,
   mudancasGarimpo,
   origemLegivel,
+  palavrasDe,
+  procurarAtividades,
   proximoEstado,
   situacaoRodada,
   termosDe,
   textoDescartes,
+  textoEtapa,
   validarGarimpo,
   type ConfigGarimpo,
   type RodadaGarimpo,
@@ -20,10 +25,17 @@ const atlas: ConfigGarimpo = {
   ativo: false,
   campanha_id: null,
   estados: ["SP", "RJ"],
+  fonte: "google_maps",
   termos: ["marina", "iate clube"],
   buscas_por_dia: 10,
+  cnaes: ["9312300"],
+  cnae_secundaria: false,
+  palavras: ["marina", "náutic"],
+  empresas_por_dia: 100,
   atualizado_em: null,
 };
+
+const axosReceita: ConfigGarimpo = { ...atlas, produto: "axos_relatorios", fonte: "cnpj", cnaes: ["7120100"], palavras: [], termos: [] };
 
 const rodada = (campos: Partial<RodadaGarimpo> = {}): RodadaGarimpo => ({
   id: "r1", produto: "programa_atlas", uf: "SP", fonte: "google_maps", origem: "agenda", iniciada_em: "2026-12-21T10:00:00Z",
@@ -71,6 +83,11 @@ describe("rodízio e teto", () => {
     expect(proximoEstado([], "RJ")).toBeNull();
   });
 
+  it("o teto do Google não conta quem garimpa pela Receita", () => {
+    expect(diasDeTeto([{ ...axosReceita, ativo: true }, { ...atlas, ativo: true }], 900)).toBe(90);
+    expect(diasDeTeto([{ ...axosReceita, ativo: true }], 900)).toBeNull();
+  });
+
   it("conta quantos dias o teto aguenta só com os produtos ligados", () => {
     const axos: ConfigGarimpo = { ...atlas, produto: "axos_relatorios", ativo: true, buscas_por_dia: 20 };
     expect(diasDeTeto([atlas, axos], 900)).toBe(45);
@@ -94,13 +111,69 @@ describe("histórico", () => {
   it("mostra a situação da rodada", () => {
     expect(situacaoRodada(rodada()).rotulo).toBe("Terminada");
     expect(situacaoRodada(rodada({ terminada_em: null })).rotulo).toBe("Rodando");
-    expect(situacaoRodada(rodada({ buscas: 0, erro: "O Google recusou a chave." })).rotulo).toBe("Falhou");
+    expect(situacaoRodada(rodada({ buscas: 0, encontradas: 0, erro: "O Google recusou a chave." })).rotulo).toBe("Falhou");
+    // pela Receita não há buscas: com empresas avaliadas, o erro é só um aviso
+    expect(situacaoRodada(rodada({ fonte: "cnpj", buscas: 0, encontradas: 50, erro: "A IA não avaliou 3 empresas." })).rotulo).toBe("Com aviso");
     expect(situacaoRodada(rodada({ erro: "Não deu para conferir o WhatsApp." })).rotulo).toBe("Com aviso");
   });
 
   it("dá nome à origem do lead", () => {
     expect(origemLegivel("csv")).toBe("planilha");
     expect(origemLegivel("garimpo_maps")).toBe("garimpo (Google Maps)");
+    expect(origemLegivel("garimpo_cnpj")).toBe("garimpo (Receita Federal)");
     expect(origemLegivel("manual")).toBe("manual");
+  });
+});
+
+describe("garimpo pela Receita", () => {
+  it("manda só os campos da fonte escolhida", () => {
+    const f = formDe(axosReceita);
+    expect(mudancasGarimpo(axosReceita, f)).toEqual({});
+    expect(mudancasGarimpo(axosReceita, { ...f, cnaes: ["7120100", "3311200"], secundaria: true, palavras: "inspeção\nsolda", empresas: 50 })).toEqual({
+      cnaes: ["7120100", "3311200"],
+      cnae_secundaria: true,
+      palavras: ["inspeção", "solda"],
+      empresas_por_dia: 50,
+    });
+    // trocar para o Google não manda os campos da Receita
+    expect(mudancasGarimpo(axosReceita, { ...f, fonte: "google_maps", cnaes: [], termos: "inspeção de solda" })).toEqual({
+      fonte: "google_maps",
+      termos: ["inspeção de solda"],
+    });
+  });
+
+  it("valida atividades, palavras e empresas por dia, e não cobra termos", () => {
+    const f = formDe(axosReceita);
+    expect(validarGarimpo({ ...f, ativo: true, campanha_id: "c1", estados: ["SP"] })).toEqual({});
+    expect(validarGarimpo({ ...f, ativo: true, campanha_id: "c1", estados: ["SP"], cnaes: [] }).cnaes).toMatch("pelo menos uma atividade");
+    expect(validarGarimpo({ ...f, palavras: "50%" }).palavras).toMatch("sem símbolos");
+    expect(validarGarimpo({ ...f, empresas: 5 }).empresas).toMatch("De 10 a 500");
+    expect(validarGarimpo({ ...f, cnaes: Array.from({ length: 21 }, (_, i) => String(7000000 + i)) }).cnaes).toMatch("No máximo 20");
+    // os campos do Google, guardados para depois, não impedem salvar
+    expect(validarGarimpo({ ...f, buscas: 0, termos: "x" })).toEqual({});
+  });
+
+  it("junta palavras iguais, com ou sem acento", () => {
+    expect(palavrasDe("Náutica\nnautica, iate;  marina  ")).toEqual(["Náutica", "iate", "marina"]);
+  });
+
+  it("procura atividades por código ou por nome", () => {
+    const lista = [
+      { codigo: "7120100", descricao: "Testes e análises técnicas" },
+      { codigo: "3317102", descricao: "Manutenção e reparação de embarcações para esporte e lazer" },
+      { codigo: "3012100", descricao: "Construção de embarcações para esporte e lazer" },
+    ];
+    expect(procurarAtividades(lista, "7120-1").map((a) => a.codigo)).toEqual(["7120100"]);
+    expect(procurarAtividades(lista, "embarcacoes lazer").map((a) => a.codigo)).toEqual(["3317102", "3012100"]);
+    expect(procurarAtividades(lista, "ANÁLISES").map((a) => a.codigo)).toEqual(["7120100"]);
+    expect(procurarAtividades(lista, "e")).toEqual([]);
+  });
+
+  it("escreve código, mês e etapa em português", () => {
+    expect(formatarCnae("7120100")).toBe("7120-1/00");
+    expect(mesLegivel("2026-12")).toBe("dezembro de 2026");
+    expect(mesLegivel(null)).toBe("");
+    expect(textoEtapa({ etapa: "estabelecimentos", lidos: 3, total: 10 })).toBe("Lendo os estabelecimentos (3 de 10 arquivos)");
+    expect(textoEtapa({ etapa: "gravando", lidos: 0, total: 1 })).toBe("Gravando no banco");
   });
 });

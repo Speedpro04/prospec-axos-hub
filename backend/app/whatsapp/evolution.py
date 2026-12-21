@@ -21,6 +21,20 @@ class Evolution:
         r.raise_for_status()
         return (r.json().get("key") or {}).get("id")
 
+    async def enviar_midia(self, instancia: str, telefone: str, tipo: str, url: str, nome_arquivo: str,
+                           mime: str) -> str | None:
+        """Arquivo por link (a Evolution baixa). Áudio vai como mensagem de voz; o resto, como mídia."""
+        numero = para_evolution(telefone)
+        if tipo == "audio":
+            r = await self._http.post(f"/message/sendWhatsAppAudio/{instancia}",
+                                      json={"number": numero, "audio": url, "delay": 1500})
+        else:
+            corpo = {"number": numero, "mediatype": {"imagem": "image", "video": "video"}.get(tipo, "document"),
+                     "mimetype": mime, "media": url, "fileName": nome_arquivo, "delay": 1500}
+            r = await self._http.post(f"/message/sendMedia/{instancia}", json=corpo)
+        r.raise_for_status()
+        return (r.json().get("key") or {}).get("id")
+
     async def estado_conexao(self, instancia: str) -> str:
         """Estado da instância na Evolution: "open", "connecting" ou "close"."""
         r = await self._http.get(f"/instance/connectionState/{instancia}")

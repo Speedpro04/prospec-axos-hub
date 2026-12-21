@@ -1,4 +1,4 @@
-import { Play, X } from "lucide-react";
+import { Play, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { classeCampo } from "../../componentes/CampoSenha";
@@ -8,35 +8,51 @@ import { Cartao } from "../../componentes/ui/Cartao";
 import { Dialogo } from "../../componentes/ui/Dialogo";
 import { ErroCarga, Esqueleto } from "../../componentes/ui/Estados";
 import { Etiqueta } from "../../componentes/ui/Etiqueta";
-import { acoesGarimpo, carregarCampanhasDeLeads, carregarConfigGarimpo, carregarRodadas, carregarServidorGarimpo } from "../../dados/fonte";
+import { acoesGarimpo, carregarCampanhasDeLeads, carregarCnaes, carregarConfigGarimpo, carregarRodadas, carregarServidorGarimpo } from "../../dados/fonte";
 import {
+  EMPRESAS_DIA,
   ESTADOS,
   LITORAL,
   MAX_BUSCAS_DIA,
+  MAX_CNAES,
+  MAX_PALAVRAS,
   MAX_TERMOS,
   diasDeTeto,
   formDe,
+  mesLegivel,
   mudancasGarimpo,
   nomeEstado,
+  palavrasDe,
   proximoEstado,
   termosDe,
+  textoEtapa,
   validarGarimpo,
+  type Atividade,
+  type BaseCnpj,
   type ConfigGarimpo,
+  type FonteGarimpo,
   type FormGarimpo,
   type ServidorGarimpo,
 } from "../../dados/garimpo";
 import type { CampanhaLeads } from "../../dados/leads";
-import { numero } from "../../lib/formato";
+import { diaCurto, diaDe, hora, numero } from "../../lib/formato";
 import { PRODUTOS, type Produto } from "../../lib/produtos";
 import { useAvisoAoSair } from "../../lib/useAvisoAoSair";
 import { useCarga, type Carga } from "../../lib/useCarga";
 import { Chave } from "../campanhas/CamposCampanha";
 import { Historico } from "./Historico";
+import { SeletorCnae } from "./SeletorCnae";
 
 const TRACO = 1.5;
 const MEIA_HORA = 30 * 60_000;
 const erroDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const classeSelect = "min-h-11 w-full rounded-axos border border-borda bg-fundo px-3 text-sm text-texto";
+const quando = (d: string) => `${diaCurto(diaDe(d))} às ${hora(d)}`;
+
+const FONTES: { id: FonteGarimpo; nome: string; ajuda: string }[] = [
+  { id: "cnpj", nome: "Receita Federal (CNPJ)", ajuda: "Sem custo. Empresas ativas com telefone, escolhidas pela atividade." },
+  { id: "google_maps", nome: "Google Maps", ajuda: "Busca por termo. Usa a chave e o teto de buscas do Google." },
+];
 
 export function Garimpo() {
   const navigate = useNavigate();
@@ -44,15 +60,17 @@ export function Garimpo() {
   const campanhas = useCarga(carregarCampanhasDeLeads, []);
   const servidor = useCarga(carregarServidorGarimpo, []);
   const rodadas = useCarga(carregarRodadas, []);
+  const atividades = useCarga(carregarCnaes, []);
   const [sujos, setSujos] = useState<Partial<Record<Produto, boolean>>>({});
   const sujo = Object.values(sujos).some(Boolean);
   const saida = useAvisoAoSair(sujo);
   const recarregarServidor = servidor.recarregar;
   const recarregarRodadas = rodadas.recarregar;
 
-  // Enquanto uma rodada corre, servidor e histórico se atualizam a cada 5 segundos.
+  // Enquanto uma rodada ou a atualização da base corre, servidor e histórico se atualizam a cada 5 segundos.
   const agora = Date.now();
   const rodando =
+    !!servidor.dados?.cnpj?.atualizando ||
     Object.values(servidor.dados?.produtos ?? {}).some((p) => p?.rodando) ||
     (rodadas.dados ?? []).some((r) => !r.terminada_em && agora - new Date(r.iniciada_em).getTime() < MEIA_HORA);
   useEffect(() => {
@@ -81,9 +99,9 @@ export function Garimpo() {
         }
       />
       <p className="m-0 max-w-3xl text-suave">
-        Procura empresas no Google Maps, um estado por dia em rodízio, para cada produto. A IA confere se a empresa tem o perfil e o número é conferido no
-        WhatsApp. Quem passa entra em Leads como <strong className="font-semibold text-texto">Novo</strong>, para você revisar e colocar na fila. Nada é enviado
-        pelo garimpo.
+        Procura empresas no cadastro de CNPJ da Receita Federal ou no Google Maps, um estado por dia em rodízio, para cada produto. A IA confere se a empresa
+        tem o perfil e o número é conferido no WhatsApp. Quem passa entra em Leads como <strong className="font-semibold text-texto">Novo</strong>, para você
+        revisar e colocar na fila. Nada é enviado pelo garimpo.
       </p>
 
       <ResumoServidor servidor={servidor} configs={configs.dados} />
@@ -106,6 +124,8 @@ export function Garimpo() {
                 nome={p.nome}
                 inicial={config}
                 campanhas={campanhas.dados!.filter((c) => c.produto === p.id)}
+                atividades={atividades.dados ?? null}
+                erroAtividades={atividades.estado === "erro" ? atividades.erro : null}
                 servidor={servidor.dados ?? null}
                 ultimaUf={ultimaUf(p.id)}
                 marcarSujo={marcarSujo}
@@ -158,7 +178,7 @@ function ResumoServidor({ servidor, configs }: { servidor: Carga<ServidorGarimpo
     return (
       <Cartao destaque="perigo">
         <p className="m-0 font-semibold">Não deu para falar com o backend</p>
-        <p className="m-0 text-sm text-suave">{servidor.erro} Sem ele, dá para ver e editar o garimpo, mas não dá para rodar.</p>
+        <p className="m-0 text-sm text-suave">{servidor.erro} Sem ele, dá para ver e editar o garimpo, mas não dá para rodar nem atualizar a base.</p>
         <div>
           <Botao onClick={servidor.recarregar}>Tentar de novo</Botao>
         </div>
@@ -166,23 +186,155 @@ function ResumoServidor({ servidor, configs }: { servidor: Carga<ServidorGarimpo
     );
   }
   if (!s) return <Esqueleto className="h-28" />;
+  const usaGoogle = (configs ?? []).some((c) => c.fonte === "google_maps");
+  return (
+    <div className={`grid items-start gap-4 ${usaGoogle && s.cnpj ? "xl:grid-cols-2" : ""}`}>
+      {s.cnpj && <ResumoReceita base={s.cnpj} hora={s.hora} aoAtualizar={servidor.recarregar} />}
+      {usaGoogle && <ResumoGoogle s={s} configs={configs ?? []} />}
+    </div>
+  );
+}
+
+function ResumoReceita({ base, hora: horaRodada, aoAtualizar }: { base: BaseCnpj; hora: number; aoAtualizar: () => void }) {
+  const [confirmar, setConfirmar] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const a = base.atualizando;
+  const mesNovo = base.publicado && base.referencia && base.publicado > base.referencia ? base.publicado : null;
+
+  const atualizar = async () => {
+    setOcupado(true);
+    setErro(null);
+    try {
+      await acoesGarimpo.atualizarBase();
+      setConfirmar(false);
+      aoAtualizar();
+    } catch (e) {
+      setErro(erroDe(e));
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Cartao destaque={!base.referencia && !a ? "ouro" : undefined}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="m-0 text-base font-semibold">Base da Receita Federal</h2>
+          <p className="m-0 text-sm text-suave">Dados abertos de CNPJ, guardados no banco só com as empresas que servem aos produtos. Sem custo por busca.</p>
+        </div>
+        <Botao
+          onClick={() => setConfirmar(true)}
+          disabled={!!a}
+          icone={<RefreshCw size={16} strokeWidth={TRACO} aria-hidden="true" />}
+        >
+          {a ? "Atualizando" : "Atualizar a base"}
+        </Botao>
+      </div>
+
+      <dl className="m-0 grid gap-4 sm:grid-cols-3">
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs font-medium text-suave">Mês da base</dt>
+          <dd className="m-0 text-lg font-semibold">{base.referencia ? mesLegivel(base.referencia) : "Ainda não baixada"}</dd>
+          {mesNovo && (
+            <dd className="m-0">
+              <Etiqueta tom="ouro" ponto>
+                Já saiu {mesLegivel(mesNovo)}
+              </Etiqueta>
+            </dd>
+          )}
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs font-medium text-suave">Empresas na base</dt>
+          <dd className="m-0 text-lg font-semibold tabular-nums">{numero(base.empresas)}</dd>
+          <dd className="m-0 text-xs text-suave">{base.atualizada_em ? `Atualizada em ${quando(base.atualizada_em)}.` : "Ativas, com telefone, das atividades escolhidas."}</dd>
+        </div>
+        <div className="flex flex-col gap-1">
+          <dt className="text-xs font-medium text-suave">Rodada automática</dt>
+          <dd className="m-0">Todo dia, a partir das {horaRodada}h</dd>
+          <dd className="m-0 text-xs text-suave">
+            {base.automatico
+              ? "A base se atualiza sozinha quando a Receita publica um mês novo, por volta do meio do mês."
+              : "Neste servidor a base não se atualiza sozinha (GARIMPO_CNPJ_AUTOMATICO). Use o botão."}
+          </dd>
+        </div>
+      </dl>
+
+      {a && (
+        <div className="flex flex-col gap-1.5">
+          <p className="m-0 text-sm">{textoEtapa(a)}</p>
+          <div
+            role="progressbar"
+            aria-label="Atualização da base da Receita"
+            aria-valuetext={textoEtapa(a)}
+            aria-valuemin={0}
+            aria-valuemax={22}
+            aria-valuenow={progressoDe(a)}
+            className="h-2 overflow-hidden rounded-axos bg-destaque"
+          >
+            <div className="h-full rounded-axos bg-ouro transition-[width]" style={{ width: `${(progressoDe(a) / 22) * 100}%` }} />
+          </div>
+          <p className="m-0 text-xs text-suave">Leva perto de uma hora. A base anterior continua valendo até terminar.</p>
+        </div>
+      )}
+      {base.ultimo_erro && !a && (
+        <p role="alert" className="m-0 text-sm text-perigo">
+          A última atualização falhou em {quando(base.ultimo_erro.quando)}: {base.ultimo_erro.erro}
+        </p>
+      )}
+
+      <Dialogo aberto={confirmar} fechar={() => !ocupado && setConfirmar(false)} titulo="Atualizar a base da Receita?">
+        <div className="flex flex-col gap-4">
+          <p className="m-0">
+            O servidor baixa os dados abertos de CNPJ do mês mais novo (cerca de 7 GB) e guarda só as empresas que servem aos filtros dos produtos. Leva perto de
+            uma hora e não tem custo. A base atual continua valendo até terminar.
+          </p>
+          {erro && (
+            <p role="alert" className="m-0 text-sm text-perigo">
+              {erro}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Botao variante="principal" onClick={() => void atualizar()} disabled={ocupado}>
+              {ocupado ? "Começando" : "Atualizar agora"}
+            </Botao>
+            <Botao variante="fantasma" onClick={() => setConfirmar(false)} disabled={ocupado}>
+              Cancelar
+            </Botao>
+          </div>
+        </div>
+      </Dialogo>
+    </Cartao>
+  );
+}
+
+/** Passos da atualização: tabelas (1), 10 arquivos de estabelecimentos, 10 de empresas e a gravação (1). */
+function progressoDe(a: NonNullable<BaseCnpj["atualizando"]>): number {
+  if (a.etapa === "estabelecimentos") return 1 + a.lidos;
+  if (a.etapa === "empresas") return 11 + a.lidos;
+  if (a.etapa === "gravando") return 21;
+  return a.etapa === "tabelas" ? 0.5 : 0;
+}
+
+function ResumoGoogle({ s, configs }: { s: ServidorGarimpo; configs: ConfigGarimpo[] }) {
   const usado = Math.min(s.buscas_mes, s.teto_mes);
-  const dias = configs ? diasDeTeto(configs, s.teto_mes - s.buscas_mes) : null;
+  const dias = diasDeTeto(configs, s.teto_mes - s.buscas_mes);
   const hoje = new Date();
   const restantes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate() - hoje.getDate() + 1;
 
   return (
     <Cartao destaque={s.chave_google ? undefined : "ouro"}>
+      <h2 className="m-0 text-base font-semibold">Google Maps</h2>
       {!s.chave_google && (
         <div className="flex flex-col gap-1">
           <p className="m-0 font-semibold">Falta a chave do Google</p>
           <p className="m-0 text-sm text-suave">
             Coloque a GOOGLE_PLACES_API_KEY no backend/.env (ou nas variáveis do EasyPanel) e reinicie o backend. A chave vem do Google Cloud, com a Places API
-            (New) ligada. Sem ela, o garimpo não roda.
+            (New) ligada. Sem ela, os produtos que usam o Google Maps não rodam.
           </p>
         </div>
       )}
-      <dl className="m-0 grid gap-4 sm:grid-cols-3">
+      <dl className="m-0 grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
           <dt className="text-xs font-medium text-suave">Buscas no Google este mês</dt>
           <dd className="m-0 text-lg font-semibold tabular-nums">
@@ -202,13 +354,8 @@ function ResumoServidor({ servidor, configs }: { servidor: Carga<ServidorGarimpo
           </dd>
         </div>
         <div className="flex flex-col gap-1">
-          <dt className="text-xs font-medium text-suave">Rodada automática</dt>
-          <dd className="m-0">Todo dia, a partir das {s.hora}h</dd>
-          <dd className="m-0 text-xs text-suave">Uma rodada por produto ligado, no próximo estado da lista.</dd>
-        </div>
-        <div className="flex flex-col gap-1">
           <dt className="text-xs font-medium text-suave">Teto do mês</dt>
-          <dd className="m-0">{dias === null ? "Nenhum produto ligado" : dias >= restantes ? "Dá até o fim do mês" : `Acaba em cerca de ${dias} ${dias === 1 ? "dia" : "dias"}`}</dd>
+          <dd className="m-0">{dias === null ? "Nenhum produto ligado no Google" : dias >= restantes ? "Dá até o fim do mês" : `Acaba em cerca de ${dias} ${dias === 1 ? "dia" : "dias"}`}</dd>
           <dd className="m-0 text-xs text-suave">Definido no servidor (GARIMPO_TETO_BUSCAS_MES). Segura o gasto com o Google.</dd>
         </div>
       </dl>
@@ -220,13 +367,15 @@ interface PropsCartao {
   nome: string;
   inicial: ConfigGarimpo;
   campanhas: CampanhaLeads[];
+  atividades: Atividade[] | null;
+  erroAtividades: string | null;
   servidor: ServidorGarimpo | null;
   ultimaUf: string | null;
   marcarSujo: (produto: Produto, sujo: boolean) => void;
   aoMudar: () => void;
 }
 
-function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSujo, aoMudar }: PropsCartao) {
+function CartaoProduto({ nome, inicial, campanhas, atividades, erroAtividades, servidor, ultimaUf, marcarSujo, aoMudar }: PropsCartao) {
   const produto = inicial.produto;
   const [original, setOriginal] = useState(inicial);
   const [f, setF] = useState<FormGarimpo>(() => formDe(inicial));
@@ -242,8 +391,14 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
 
   const info = servidor?.produtos[produto];
   const rodandoAgora = !!info?.rodando || ocupado === "rodando";
-  const proximo = proximoEstado(f.estados, ultimaUf);
+  const receita = f.fonte === "cnpj";
+  // na Receita, o servidor já pula os estados sem empresa para avaliar
+  const proximo = receita && !sujo && info ? info.proximo_uf : proximoEstado(f.estados, ultimaUf);
   const termos = termosDe(f.termos);
+  const palavras = palavrasDe(f.palavras);
+  const restantes = receita && !sujo ? (info?.restantes ?? null) : null;
+  const totalRestante = restantes ? f.estados.reduce((soma, uf) => soma + (restantes[uf] ?? 0), 0) : null;
+  const esgotados = restantes ? f.estados.filter((uf) => restantes[uf] === 0) : [];
   const id = (campo: string) => `${produto}-${campo}`;
 
   const mudar = (m: Partial<FormGarimpo>) => {
@@ -282,7 +437,8 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
     setAviso(null);
     try {
       const r = await acoesGarimpo.rodar(produto);
-      setAviso({ texto: `A rodada começou em ${nomeEstado(r.uf)}, com até ${r.limite} ${r.limite === 1 ? "busca" : "buscas"}. O resultado aparece em Rodadas recentes.` });
+      const unidade = original.fonte === "cnpj" ? (r.limite === 1 ? "empresa" : "empresas") : r.limite === 1 ? "busca" : "buscas";
+      setAviso({ texto: `A rodada começou em ${nomeEstado(r.uf)}, com até ${r.limite} ${unidade}. O resultado aparece em Rodadas recentes.` });
       aoMudar();
     } catch (e) {
       setAviso({ texto: erroDe(e), erro: true });
@@ -294,15 +450,13 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
   const semCampanha = campanhas.length === 0;
   const motivoSemRodar = !servidor
     ? "Sem o backend, não dá para rodar."
-    : !servidor.chave_google
-      ? "Falta a chave do Google no servidor."
-      : sujo
-        ? "Salve antes de rodar."
-        : rodandoAgora
-          ? "Rodando agora."
-          : info && info.buscas_hoje >= original.buscas_por_dia
-            ? "As buscas de hoje acabaram. Amanhã tem mais, ou aumente as buscas por dia."
-            : null;
+    : sujo
+      ? "Salve antes de rodar."
+      : rodandoAgora
+        ? "Rodando agora."
+        : original.fonte === "google_maps"
+          ? motivoGoogle(servidor, info, original)
+          : motivoReceita(servidor, info, original);
 
   return (
     <section aria-labelledby={id("titulo")} className="flex flex-col gap-5 rounded-axos border border-borda bg-cartao p-5">
@@ -362,6 +516,37 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
         </p>
       </div>
 
+      <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+        <legend className="mb-1 p-0 text-sm font-medium">De onde vêm as empresas</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {FONTES.map((op) => (
+            <label
+              key={op.id}
+              className={`flex min-h-11 cursor-pointer flex-col gap-0.5 rounded-axos border px-3 py-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ouro ${
+                f.fonte === op.id ? "border-ouro bg-destaque" : "border-borda hover:bg-destaque"
+              }`}
+            >
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="radio"
+                  name={id("fonte")}
+                  value={op.id}
+                  checked={f.fonte === op.id}
+                  onChange={() => mudar({ fonte: op.id })}
+                  aria-label={op.nome}
+                  aria-describedby={id(`fonte-${op.id}`)}
+                  className="size-4 accent-ouro"
+                />
+                {op.nome}
+              </span>
+              <span id={id(`fonte-${op.id}`)} className="text-xs text-suave">
+                {op.ajuda}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       <fieldset className="m-0 flex flex-col gap-2 border-0 p-0" aria-describedby={id("estados-ajuda")}>
         <legend className="mb-1 p-0 text-sm font-medium">Estados</legend>
         <div className="-mt-1 flex flex-wrap gap-1">
@@ -383,8 +568,8 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
                 key={e.uf}
                 type="button"
                 aria-pressed={marcado}
-                aria-label={e.nome}
-                title={e.nome}
+                aria-label={restantes && marcado ? `${e.nome}, ${restantes[e.uf] ?? 0} empresas para avaliar` : e.nome}
+                title={restantes && marcado ? `${e.nome}: ${numero(restantes[e.uf] ?? 0)} empresas para avaliar` : e.nome}
                 onClick={() => alternarEstado(e.uf)}
                 className={`inline-flex min-h-11 items-center justify-center rounded-axos border text-sm font-medium tabular-nums transition-colors ${
                   marcado ? "border-ouro bg-destaque text-texto" : "border-borda text-suave hover:bg-destaque hover:text-texto"
@@ -398,14 +583,99 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
         <p id={id("estados-ajuda")} className="m-0 text-xs text-suave">
           {erros.estados ? (
             <span className="text-perigo">{erros.estados}</span>
-          ) : proximo ? (
-            `${f.estados.length} ${f.estados.length === 1 ? "estado" : "estados"}. Próximo da fila: ${nomeEstado(proximo)} (marcado com o contorno).`
-          ) : (
+          ) : !f.estados.length ? (
             "Nenhum estado escolhido."
+          ) : (
+            [
+              `${f.estados.length} ${f.estados.length === 1 ? "estado" : "estados"}.`,
+              totalRestante !== null && `Faltam avaliar ${numero(totalRestante)} ${totalRestante === 1 ? "empresa" : "empresas"} da base neles.`,
+              esgotados.length > 0 && `Já avaliados por completo: ${esgotados.join(", ")}.`,
+              proximo ? `Próximo da fila: ${nomeEstado(proximo)} (marcado com o contorno).` : "Nenhum estado com empresa para avaliar.",
+            ]
+              .filter(Boolean)
+              .join(" ")
           )}
         </p>
       </fieldset>
 
+      {receita ? (
+        <>
+          <SeletorCnae
+            id={id("cnaes")}
+            selecionados={f.cnaes}
+            atividades={atividades}
+            erroCarga={erroAtividades}
+            max={MAX_CNAES}
+            mudar={(cnaes) => mudar({ cnaes })}
+            erro={erros.cnaes}
+            ajuda={`A atividade principal da empresa no cartão CNPJ. Até ${MAX_CNAES} (${f.cnaes.length} agora).`}
+          />
+
+          <Chave
+            id={id("secundaria")}
+            marcado={f.secundaria}
+            mudar={(v) => mudar({ secundaria: v })}
+            rotulo="Contar também a atividade secundária"
+            ajuda="Inclui empresas que fazem isso como atividade extra. Traz mais empresas, e mais gente fora do perfil."
+          />
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("palavras")} className="text-sm font-medium">
+              Palavras no nome <span className="font-normal text-suave">(opcional)</span>
+            </label>
+            <textarea
+              id={id("palavras")}
+              value={f.palavras}
+              rows={3}
+              maxLength={900}
+              onChange={(e) => mudar({ palavras: e.target.value })}
+              aria-invalid={erros.palavras ? true : undefined}
+              aria-describedby={id("palavras-ajuda")}
+              className={`${classeCampo} min-h-24 py-2 ${erros.palavras ? "border-perigo" : ""}`}
+            />
+            <p id={id("palavras-ajuda")} className="m-0 text-xs text-suave">
+              {erros.palavras ? (
+                <span className="text-perigo">{erros.palavras}</span>
+              ) : (
+                `Só entram empresas com uma destas palavras na razão social ou no nome fantasia. Pedaço vale: "náutic" pega náutica e náutico. Sem palavras, entram todas da atividade. Até ${MAX_PALAVRAS} (${palavras.length} agora).`
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("empresas")} className="text-sm font-medium">
+              Empresas por dia
+            </label>
+            <input
+              id={id("empresas")}
+              type="number"
+              inputMode="numeric"
+              min={EMPRESAS_DIA.min}
+              max={EMPRESAS_DIA.max}
+              step={10}
+              value={Number.isNaN(f.empresas) ? "" : f.empresas}
+              onChange={(e) => mudar({ empresas: e.target.value === "" ? Number.NaN : Number(e.target.value) })}
+              aria-invalid={erros.empresas ? true : undefined}
+              aria-describedby={id("empresas-ajuda")}
+              className={`${classeCampo} max-w-40 tabular-nums ${erros.empresas ? "border-perigo" : ""}`}
+            />
+            <p id={id("empresas-ajuda")} className="m-0 text-xs text-suave">
+              {erros.empresas ? (
+                <span className="text-perigo">{erros.empresas}</span>
+              ) : (
+                `Quantas empresas da base a IA avalia por dia, de ${EMPRESAS_DIA.min} a ${EMPRESAS_DIA.max}. Avaliadas hoje: ${info?.empresas_hoje ?? 0}.`
+              )}
+            </p>
+          </div>
+
+          {original.fonte === "cnpj" && !sujo && info?.base_cobre === false && (
+            <p role="status" className="m-0 rounded-axos border border-ouro px-4 py-2 text-sm">
+              A base da Receita foi baixada antes deste filtro de atividades e palavras. Use Atualizar a base, no alto da página, para garimpar com ele.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
       <div className="flex flex-col gap-1.5">
         <label htmlFor={id("termos")} className="text-sm font-medium">
           Termos de busca
@@ -453,6 +723,8 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
           )}
         </p>
       </div>
+        </>
+      )}
 
       {aviso && (
         <div
@@ -510,3 +782,21 @@ function CartaoProduto({ nome, inicial, campanhas, servidor, ultimaUf, marcarSuj
   );
 }
 
+
+type InfoProduto = ServidorGarimpo["produtos"][Produto];
+
+function motivoGoogle(servidor: ServidorGarimpo, info: InfoProduto, c: ConfigGarimpo): string | null {
+  if (!servidor.chave_google) return "Falta a chave do Google no servidor.";
+  if (info && info.buscas_hoje >= c.buscas_por_dia) return "As buscas de hoje acabaram. Amanhã tem mais, ou aumente as buscas por dia.";
+  return null;
+}
+
+function motivoReceita(servidor: ServidorGarimpo, info: InfoProduto, c: ConfigGarimpo): string | null {
+  const base = servidor.cnpj;
+  if (!base?.referencia) return base?.atualizando ? "A base da Receita está sendo baixada. Espere terminar." : "A base da Receita ainda não foi baixada. Use Atualizar a base.";
+  if (!c.cnaes.length) return "Escolha pelo menos uma atividade e salve.";
+  if (info?.base_cobre === false) return "A base não tem este filtro ainda. Atualize a base.";
+  if (info && info.empresas_hoje >= c.empresas_por_dia) return "As empresas de hoje acabaram. Amanhã tem mais, ou aumente as empresas por dia.";
+  if (info && c.estados.length && info.proximo_uf === null) return "Todas as empresas da base nos estados escolhidos já foram avaliadas.";
+  return null;
+}

@@ -1,8 +1,9 @@
-import { ArrowLeft, Ellipsis, ExternalLink, Flag, PanelRight, Send } from "lucide-react";
+import { ArrowLeft, Ellipsis, ExternalLink, Flag, PanelRight, Paperclip, Send } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Botao } from "../../componentes/ui/Botao";
 import { ErroCarga, Esqueleto } from "../../componentes/ui/Estados";
 import {
+  anexoDe,
   etapaDe,
   iaDigitando,
   itensDoChat,
@@ -55,6 +56,7 @@ function Balao({ m }: { m: Mensagem }) {
   }
   const doLead = m.autor === "lead";
   const rotulo = m.autor === "ia" ? "IA" : m.autor === "humano" ? "Você" : null;
+  const anexo = anexoDe(m.texto);
   return (
     <div className={`flex max-w-[85%] flex-col gap-1 sm:max-w-[75%] ${doLead ? "self-start" : "self-end"}`}>
       <div
@@ -62,7 +64,14 @@ function Balao({ m }: { m: Mensagem }) {
           doLead ? "border-borda bg-cartao" : m.autor === "humano" ? "border-ouro bg-navy" : "border-navy bg-navy"
         }`}
       >
-        {m.texto}
+        {anexo ? (
+          <span className="inline-flex items-center gap-2">
+            <Paperclip size={14} strokeWidth={TRACO} aria-hidden="true" className="shrink-0 text-ouro" />
+            {anexo}
+          </span>
+        ) : (
+          m.texto
+        )}
       </div>
       <span className={`flex gap-1.5 text-[11px] text-suave ${doLead ? "" : "justify-end"}`}>
         {rotulo && <span className={m.autor === "humano" ? "font-semibold text-ouro" : "font-semibold"}>{rotulo}</span>}

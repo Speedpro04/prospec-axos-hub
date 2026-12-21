@@ -33,7 +33,8 @@ Assim não tem CORS, e o backend nem precisa de domínio próprio.
    | `NUMEROS_PERMITIDOS` | o celular de teste, em `+55...` |
    | `NUMERO_AVISO_MARCOS` | o celular que recebe os avisos |
    | `WORKER_ATIVO` | `false` até testar a resposta da IA |
-   | `GOOGLE_PLACES_API_KEY` | chave do Google Cloud com a Places API (New); sem ela o garimpo fica parado |
+   | `GARIMPO_CNPJ_AUTOMATICO` | `true` (baixa a base de CNPJ da Receita sozinho quando sai um mês novo; cerca de 7 GB, perto de uma hora) |
+   | `GOOGLE_PLACES_API_KEY` | chave do Google Cloud com a Places API (New); sem ela, só os produtos no Google Maps ficam parados |
    | `GARIMPO_TETO_BUSCAS_MES` | `900` (buscas no Google por mês, somando os dois produtos) |
    | `GARIMPO_HORA` | `7` (hora de Brasília em que a rodada do dia começa) |
 

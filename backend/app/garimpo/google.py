@@ -8,9 +8,12 @@ do Google antes de aumentar o teto mensal (GARIMPO_TETO_BUSCAS_MES).
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 
 import httpx
+
+from app.garimpo.empresa import Empresa, ErroFonte, Pagina
+
+__all__ = ["CAMPOS", "URL", "Empresa", "ErroFonte", "GooglePlaces", "Pagina", "empresa_do_google"]
 
 URL = "https://places.googleapis.com/v1/places:searchText"
 CAMPOS = ",".join([
@@ -18,31 +21,6 @@ CAMPOS = ",".join([
     "places.formattedAddress", "places.addressComponents", "places.websiteUri", "places.businessStatus",
     "places.types", "places.primaryTypeDisplayName", "nextPageToken",
 ])
-
-
-@dataclass
-class Empresa:
-    fonte: str
-    id_externo: str
-    nome: str
-    telefone: str | None = None
-    endereco: str | None = None
-    cidade: str | None = None
-    uf: str | None = None
-    site: str | None = None
-    categoria: str | None = None
-    tipos: list[str] = field(default_factory=list)
-    situacao: str | None = None  # OPERATIONAL, CLOSED_TEMPORARILY, CLOSED_PERMANENTLY
-
-
-@dataclass
-class Pagina:
-    empresas: list[Empresa]
-    proxima: str | None = None
-
-
-class ErroFonte(Exception):
-    """A fonte recusou ou falhou: a rodada para de buscar e guarda o motivo."""
 
 
 def _componente(componentes: list[dict], tipo: str, campo: str = "longText") -> str | None:

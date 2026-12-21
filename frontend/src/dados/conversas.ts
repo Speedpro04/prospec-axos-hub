@@ -116,6 +116,16 @@ export interface Mensagem {
   texto: string;
   criado_em: string;
   processada: boolean;
+  /** arquivo da campanha que a IA enviou (null se o arquivo foi tirado da campanha depois) */
+  midia_id?: string | null;
+}
+
+const ARQUIVO_ENVIADO = /^\[arquivo enviado: (.+)\]$/;
+
+/** Mensagem que levou um arquivo da campanha: devolve "Arquivo enviado: Nome (PDF)", ou null. */
+export function anexoDe(texto: string): string | null {
+  const m = ARQUIVO_ENVIADO.exec(texto.trim());
+  return m ? `Arquivo enviado: ${m[1]}` : null;
 }
 
 export interface Evento {

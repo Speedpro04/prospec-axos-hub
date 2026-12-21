@@ -1,7 +1,9 @@
 /** Escolhe de onde vêm os dados: Supabase e backend de verdade, ou a demonstração. */
 import {
   alterarLeadApi,
+  apagarMidiaApi,
   assumirConversa,
+  atualizarBaseCnpjApi,
   buscarVerificacoes,
   conectarNumeroApi,
   criarCampanhaApi,
@@ -9,6 +11,8 @@ import {
   editarCampanhaApi,
   editarConfiguracoesApi,
   editarGarimpoApi,
+  editarMidiaApi,
+  enviarMidiaApi,
   estadoNumeroApi,
   importarLeadsApi,
   leadsEmLoteApi,
@@ -43,14 +47,17 @@ import {
   optoutDemo,
   servidorDemo,
 } from "./demoConfiguracoes";
-import { configGarimpoDemo, editarGarimpoDemo, rodadasDemo, rodarGarimpoDemo, servidorGarimpoDemo } from "./demoGarimpo";
+import { atualizarBaseDemo, cnaesDemo, configGarimpoDemo, editarGarimpoDemo, rodadasDemo, rodarGarimpoDemo, servidorGarimpoDemo } from "./demoGarimpo";
 import { acoesDemo, assinarDemo, detalheDemo, listarDemo } from "./demoConversas";
 import { campanhasDemo, importarDemo, listarLeadsDemo, loteDemo } from "./demoLeads";
 import { assinarSupabase, carregarConversasSupabase, carregarDetalheSupabase, type Mudanca } from "./fonteConversas";
 import { carregarCampanhasSupabase } from "./fonteCampanhas";
+import { carregarMidiasSupabase, linkMidiaSupabase } from "./fonteMidias";
+import { apagarMidiaDemo, editarMidiaDemo, enviarMidiaDemo, linkMidiaDemo, midiasDaCampanhaDemo, midiasDemo } from "./demoMidias";
+import type { Midia } from "./midias";
 import { carregarConfiguracoesSupabase, carregarCustoMesSupabase, carregarOptoutSupabase } from "./fonteConfiguracoes";
-import { carregarConfigGarimpoSupabase, carregarRodadasSupabase } from "./fonteGarimpo";
-import type { ConfigGarimpo, RodadaGarimpo, ServidorGarimpo } from "./garimpo";
+import { carregarCnaesSupabase, carregarConfigGarimpoSupabase, carregarRodadasSupabase } from "./fonteGarimpo";
+import type { Atividade, ConfigGarimpo, RodadaGarimpo, ServidorGarimpo } from "./garimpo";
 import { carregarCampanhasLeadsSupabase, carregarLeadsSupabase } from "./fonteLeads";
 import { carregarEntrada, carregarHumanos } from "./fonteSupabase";
 import type { CampanhaLeads, Lead, ResumoImportacao } from "./leads";
@@ -149,7 +156,22 @@ export const acoesCampanha = {
     if (!MODO_DEMO) return simularCampanhaApi(id, corpo);
     const c = campanhasDaDemo().find((x) => x.id === id);
     if (!c) return Promise.reject(new Error("Campanha não encontrada."));
-    return simularDemo({ ...c, ...corpo.rascunho }, corpo.lead, corpo.mensagens);
+    return simularDemo({ ...c, ...corpo.rascunho }, corpo.lead, corpo.mensagens, midiasDaCampanhaDemo(id));
+  },
+};
+
+// --- Mídias da campanha ----------------------------------------------------------------
+
+export const carregarMidias = (campanhaId: string): Promise<Midia[]> => (MODO_DEMO ? midiasDemo(campanhaId) : carregarMidiasSupabase(campanhaId));
+export const linkMidia = (m: Midia): Promise<string | null> => (MODO_DEMO ? linkMidiaDemo(m) : linkMidiaSupabase(m));
+
+export const acoesMidias = {
+  enviar: (campanhaId: string, arquivo: File, nome: string, quandoUsar: string): Promise<Midia> =>
+    MODO_DEMO ? enviarMidiaDemo(campanhaId, arquivo, nome, quandoUsar) : enviarMidiaApi(campanhaId, arquivo, nome, quandoUsar),
+  editar: (id: string, campos: { nome?: string; quando_usar?: string }): Promise<Midia> => (MODO_DEMO ? editarMidiaDemo(id, campos) : editarMidiaApi(id, campos)),
+  apagar: async (id: string): Promise<void> => {
+    if (MODO_DEMO) await apagarMidiaDemo(id);
+    else await apagarMidiaApi(id);
   },
 };
 
@@ -172,9 +194,11 @@ export const acoesConfiguracoes = {
 export const carregarConfigGarimpo = (): Promise<ConfigGarimpo[]> => (MODO_DEMO ? configGarimpoDemo() : carregarConfigGarimpoSupabase());
 export const carregarRodadas = (): Promise<RodadaGarimpo[]> => (MODO_DEMO ? rodadasDemo() : carregarRodadasSupabase());
 export const carregarServidorGarimpo = (): Promise<ServidorGarimpo> => (MODO_DEMO ? servidorGarimpoDemo() : servidorGarimpoApi());
+export const carregarCnaes = (): Promise<Atividade[]> => (MODO_DEMO ? cnaesDemo() : carregarCnaesSupabase());
 
 export const acoesGarimpo = {
   editar: (produto: Produto, campos: Record<string, unknown>): Promise<ConfigGarimpo> =>
     MODO_DEMO ? editarGarimpoDemo(produto, campos) : editarGarimpoApi(produto, campos),
   rodar: (produto: Produto) => (MODO_DEMO ? rodarGarimpoDemo(produto) : rodarGarimpoApi(produto)),
+  atualizarBase: () => (MODO_DEMO ? atualizarBaseDemo() : atualizarBaseCnpjApi()),
 };

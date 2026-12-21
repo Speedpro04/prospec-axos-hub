@@ -72,8 +72,16 @@ Todas com `strict: true` e `additionalProperties: false`. O backend valida de no
 | `transferir_para_humano` | Pergunta de preço fora do roteiro, negociação, reclamação, lead muito quente, qualquer dúvida | `motivo`, `urgencia` (`normal` / `alta`) | Conversa vira `humano`, avisa o Marcos, a IA para |
 | `registrar_optout` | Lead pediu para parar ou não tem interesse claro | `motivo` | Grava em `optout`, status `optout`, envia confirmação curta e encerra |
 | `marcar_perdido` | Lead fora do perfil (barco pequeno, não faz inspeção...) | `motivo` | Status `perdido`, encerra com educação |
+| `enviar_midia` | O arquivo ajuda naquele momento, como o "quando usar" indica (pediu material, quer ver como funciona) | `midia` (enum com os ids dos arquivos da campanha) | O arquivo sai logo depois do texto da resposta. Só existe quando a campanha tem arquivos na aba Mídias |
 
 O agente **não** tem ferramenta de enviar mensagem: o texto final da resposta é o que o backend envia.
+
+**Mídias da campanha** (decisão de 21/12/2026): cada campanha tem até 10 arquivos (imagem JPG ou PNG até 5 MB; vídeo MP4, áudio MP3, OGG ou M4A e PDF até 16 MB), cada um com um "quando usar" escrito pelo Marcos. A lista vai para o bloco fixo do prompt, em `<materiais>`, depois do playbook. Regras:
+- só nas respostas, depois que o lead escreveu: a primeira mensagem e os lembretes não têm a ferramenta nem a lista;
+- no máximo um arquivo por resposta e nunca o mesmo duas vezes na conversa (o backend confere pelo histórico e a ferramenta recusa);
+- o texto sai primeiro e o arquivo logo depois. Áudio vai como mensagem de voz; imagem, vídeo e PDF, como mídia com o nome do arquivo;
+- a Evolution baixa o arquivo por um link assinado do Supabase Storage (bucket privado `midias`) que dura 15 minutos;
+- a mensagem fica gravada como `[arquivo enviado: Nome (PDF)]`, com `mensagens.midia_id`, e o eco do webhook é reconhecido pelo id (não vira "o Marcos respondeu pelo celular").
 
 ## 5. Fluxo de uma resposta
 
@@ -95,6 +103,7 @@ O agente **não** tem ferramenta de enviar mensagem: o texto final da resposta �
 - Tem no máximo 2 frases e termina com uma pergunta simples (sim ou não).
 - Exemplo de **estilo** (não é texto fixo): "Oi, Carlos, tudo bem? Sou da Axos Hub e falo com marinas de Angra sobre histórico de manutenção dos barcos. Vocês recebem embarcações acima de 45 pés aí na marina?"
 - Follow-up 1 (D+2) e follow-up 2 (D+5): mais curtos, sem repetir a primeira mensagem. Depois disso, `sem_resposta`.
+- Sem arquivo: a abertura e os lembretes saem só com texto. Mídia para quem ainda não respondeu aumenta a chance de denúncia e de bloqueio do chip.
 
 ## 7. Regras de segurança (guardrails)
 
@@ -180,23 +189,32 @@ Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos 
 - pergunta do outro produto por áudio, para conferir o isolamento de escopo;
 - áudio fixo saindo do cache sem gastar crédito.
 
-## 12. Garimpeiro (busca de leads no Google Maps)
+## 12. Garimpeiro (busca de leads na Receita Federal e no Google Maps)
 
-Construído em 20/12/2026. Não conversa com ninguém: procura empresas, filtra e cadastra em Leads como `novo`. Código em `backend/app/garimpo/`.
+Construído em 20/12/2026; fonte CNPJ em 21/12/2026. Não conversa com ninguém: procura empresas, filtra e cadastra em Leads como `novo`. Código em `backend/app/garimpo/`.
 
-**Fonte**: API oficial do Google Places (Text Search, versão nova), com a chave `GOOGLE_PLACES_API_KEY` só no backend. Raspar o site do Google Maps é proibido pelos termos do Google e não é feito.
+Cada produto escolhe a **fonte** no painel (`garimpo.fonte`): `cnpj` (padrão) ou `google_maps`. O resto da rodada (filtros, IA, WhatsApp, lead) é igual.
+
+**Fonte Receita Federal (CNPJ)**: os dados abertos de CNPJ, publicados por mês no compartilhamento público da Receita (`arquivos.receitafederal.gov.br`, cerca de 7 GB zipados). Sem chave e sem custo por busca.
+- **Base no banco** (`cnpj_empresas`): o backend lê o mês inteiro em streaming, sem gravar em disco (`app/garimpo/receita.py`), e guarda só as empresas **ativas**, **com telefone**, cuja atividade principal (ou a secundária, se o produto marcar) está nas **atividades (CNAE)** de algum produto e, quando o produto tem **palavras**, com uma delas na razão social ou no nome fantasia (pedaço vale, sem acento). **Empresário individual fica de fora** (o nome dele traz o CPF). E-mail não é guardado. Até 2 telefones por empresa, celular primeiro; número de 8 dígitos começando com 6 a 9 ganha o 9 da frente.
+- **Atualização**: a cada 6 horas o backend confere se a Receita publicou um mês novo ou se o filtro de um produto pede empresas que a base não tem; nesses casos baixa de novo (perto de uma hora) e troca a base no fim. Enquanto isso a base anterior vale. Depois de uma falha, espera 24 horas. `GARIMPO_CNPJ_AUTOMATICO=false` desliga isso (computador de desenvolvimento); o painel tem o botão **Atualizar a base**.
+- **Rodada**: pega até **empresas por dia** do produto (10 a 500, padrão 100) no estado do dia, ainda não vistas, a atividade principal primeiro e a matriz antes da filial. O rodízio **pula estado que já foi todo avaliado**. Função `public.garimpo_cnpj_candidatas`; a mesma regra está em `app/garimpo/filtro.py`.
+- Padrão do Programa Atlas: atividades 9329-8/99 (recreação e lazer), 9312-3/00 (clubes), 3317-1/02 (manutenção de embarcações de esporte e lazer), 5099-8/01 (passeios aquaviários) e 5239-7/99 (auxiliares do transporte aquaviário), com as palavras marina, náutic, iate, yacht, boat e barco (os clubes, sem palavra, trariam qualquer clube). Padrão do Axos Relatórios: 7120-1/00 (testes e análises técnicas), sem palavras.
+- Para a IA a empresa vai com razão social, nome fantasia, atividade principal, outras atividades, porte e cidade.
+
+**Fonte Google Maps**: API oficial do Google Places (Text Search, versão nova), com a chave `GOOGLE_PLACES_API_KEY` só no backend. Raspar o site do Google Maps é proibido pelos termos do Google e não é feito.
 - Consulta: `"{termo} em {estado}"` (ex.: "marina em Santa Catarina"), em português, região BR.
 - Cada página traz até 20 empresas e conta como **uma busca**. Até 3 páginas por termo. Primeiro a página 1 de cada termo, depois as seguintes, até acabar o limite do dia.
 - Campos pedidos: nome, telefone, endereço, cidade, UF, site, categoria, tipos e situação (fechada de vez é descartada). Pedir telefone e site põe a busca na faixa mais cara do Google: **conferir a tabela de preços do Google antes de subir o teto**.
 
-**Rotina**: uma rodada por produto ligado por dia, a partir de `GARIMPO_HORA` (padrão 7h, Brasília). Cada rodada roda **um estado**, o próximo da lista depois do último que rodou (rodízio). Limites: buscas por dia do produto (1 a 60, padrão 10) e o **teto do mês somando os dois produtos** (`GARIMPO_TETO_BUSCAS_MES`, padrão 900). "Rodar agora" no painel usa as mesmas regras e roda mesmo com a rotina desligada.
+**Rotina**: uma rodada por produto ligado por dia, a partir de `GARIMPO_HORA` (padrão 7h, Brasília). Cada rodada roda **um estado**, o próximo da lista depois do último que rodou (rodízio). Limites no Google: buscas por dia do produto (1 a 60, padrão 10) e o **teto do mês somando os dois produtos** (`GARIMPO_TETO_BUSCAS_MES`, padrão 900). "Rodar agora" no painel usa as mesmas regras e roda mesmo com a rotina desligada.
 
 **Filtros, do mais barato para o mais caro**:
 1. já vista antes neste produto (`garimpo_vistos`): não paga de novo IA nem conferência;
-2. sem telefone, telefone repetido na rodada (filiais), já na base de leads ou em opt-out;
+2. sem telefone, telefone repetido na rodada (filiais), já na base de leads ou em opt-out (com mais de um número, basta um deles estar na base ou em opt-out);
 3. **IA**: `claude-haiku-5-5`, `effort: low`, saída estruturada (`output_config.format` com JSON Schema), uma chamada por grupo de até 20 empresas. Para cada uma devolve `perfil` (`sim` / `talvez` / `nao`), `score` de 0 a 100 e um motivo curto. `nao` é descartada; `sim` e `talvez` seguem. O perfil de cada produto fica em `app/garimpo/perfis.py`. Recusa ou corte por tamanho deixam o grupo para a próxima rodada (sem marcar como visto). O custo entra em `uso_ia`, marcado com a campanha de destino;
-4. **WhatsApp**: a Evolution confere se o número tem WhatsApp (`/chat/whatsappNumbers`), na instância da campanha de destino. Só consulta, não envia nada. Se a consulta falhar, o lead entra assim mesmo com a anotação "WhatsApp não conferido". Telefone fixo não é descartado pelo formato (pode ter WhatsApp Business).
+4. **WhatsApp**: a Evolution confere se o número tem WhatsApp (`/chat/whatsappNumbers`), na instância da campanha de destino. Com mais de um número, o lead fica com o primeiro que tem WhatsApp. Só consulta, não envia nada. Se a consulta falhar, o lead entra assim mesmo com a anotação "WhatsApp não conferido". Telefone fixo não é descartado pelo formato (pode ter WhatsApp Business).
 
-**Lead gravado**: status `novo`, origem `garimpo_maps`, empresa, cidade, UF, score da IA e uma observação com a categoria, o endereço, o site e o motivo da IA. Sem nome de pessoa: a primeira mensagem usa a saudação sem nome. **Nada entra na fila sozinho**: o Marcos revisa em Leads e coloca na fila.
+**Lead gravado**: status `novo`, origem `garimpo_cnpj` ou `garimpo_maps`, empresa (nome fantasia, ou a razão social), cidade, UF, score da IA e uma observação com a origem (CNPJ e atividade, ou categoria do Google), a razão social, o endereço, o site e o motivo da IA. Sem nome de pessoa: a primeira mensagem usa a saudação sem nome. **Nada entra na fila sozinho**: o Marcos revisa em Leads e coloca na fila.
 
-**Fica para depois**: busca por CNPJ (base pública da Receita Federal), como outra fonte do mesmo garimpo.
+

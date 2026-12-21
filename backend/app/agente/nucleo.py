@@ -39,9 +39,9 @@ class Resultado:
     custo_usd: float = 0.0
 
 
-def _system(campanha: dict, lead: dict, momento: datetime) -> list[dict]:
+def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None) -> list[dict]:
     return [
-        {"type": "text", "text": bloco_fixo(campanha), "cache_control": {"type": "ephemeral"}},
+        {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": bloco_variavel(lead, momento)},
     ]
 
@@ -92,7 +92,7 @@ class Agente:
         self._effort = effort
         self._max_voltas = max_voltas
 
-    async def _chamar(self, system, mensagens, com_ferramentas: bool):
+    async def _chamar(self, system, mensagens, lista_ferramentas: list[dict] | None):
         argumentos = {
             "model": self._modelo,
             "max_tokens": MAX_TOKENS,
@@ -100,19 +100,21 @@ class Agente:
             "messages": mensagens,
             "output_config": {"effort": self._effort},
         }
-        if com_ferramentas:
-            argumentos["tools"] = ferramentas.FERRAMENTAS
+        if lista_ferramentas:
+            argumentos["tools"] = lista_ferramentas
         return await self._cliente.messages.create(**argumentos)
 
     async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
-        system = _system(ctx.campanha, ctx.lead, momento)
+        # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
+        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias)
+        lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
         uso_total: dict = {}
         custo = 0.0
         voltas = 0
 
         while True:
-            resposta = await self._chamar(system, mensagens, com_ferramentas=True)
+            resposta = await self._chamar(system, mensagens, lista_ferramentas)
             parcial = uso_de(resposta.usage)
             _somar(uso_total, parcial)
             custo += custo_usd(parcial)
@@ -155,7 +157,7 @@ class Agente:
             mensagens[-1]["content"] += "\n" + pedido
         else:
             mensagens.append({"role": "user", "content": pedido})
-        resposta = await self._chamar(system, mensagens, com_ferramentas=False)
+        resposta = await self._chamar(system, mensagens, None)
         uso = uso_de(resposta.usage)
         if resposta.stop_reason in ("refusal", "max_tokens"):
             return Resultado(None, motivo_parada=resposta.stop_reason, uso=uso, custo_usd=custo_usd(uso))

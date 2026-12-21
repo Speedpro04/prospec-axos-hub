@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 
 from app.agente.custo import custo_usd, uso_de
-from app.garimpo.google import Empresa
+from app.garimpo.empresa import Empresa
 from app.garimpo.perfis import PERFIS
 
 log = logging.getLogger(__name__)
@@ -42,7 +42,8 @@ ESQUEMA = {
 }
 
 INSTRUCOES = (
-    "Você filtra empresas encontradas no Google Maps para a prospecção da Axos Hub por WhatsApp.\n"
+    "Você filtra empresas encontradas no Google Maps ou no cadastro de CNPJ da Receita Federal para a "
+    "prospecção da Axos Hub por WhatsApp.\n"
     "Para cada empresa da lista, diga se ela pode ser cliente do produto abaixo:\n"
     "- perfil \"sim\": a atividade bate com o perfil;\n"
     "- perfil \"talvez\": pode bater, mas os dados não deixam claro;\n"
@@ -71,10 +72,16 @@ class Avaliacao:
 
 def _linha(chave: str, e: Empresa) -> str:
     partes = [f"{chave} | {e.nome}"]
+    if e.razao_social and e.razao_social != e.nome:
+        partes.append(f"razão social: {e.razao_social}")
     if e.categoria:
-        partes.append(f"categoria: {e.categoria}")
+        partes.append(f"{'atividade principal' if e.fonte == 'cnpj' else 'categoria'}: {e.categoria}")
+    if e.atividades:
+        partes.append("outras atividades: " + "; ".join(e.atividades[:6]))
     if e.tipos:
         partes.append("tipos: " + ", ".join(e.tipos[:6]))
+    if e.porte:
+        partes.append(f"porte: {e.porte}")
     if e.cidade or e.uf:
         partes.append("/".join(x for x in (e.cidade, e.uf) if x))
     if e.site:

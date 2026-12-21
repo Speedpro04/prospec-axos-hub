@@ -71,7 +71,7 @@ def montar_garimpo(fonte, *respostas_ia, evo=None, teto_mes=900):
                             teto_mes=teto_mes, hora=7)
     campanha = repo.nova_campanha(nome="Atlas marinas", instancia_evolution="atlas")
     repo.garimpo["programa_atlas"].update(campanha_id=campanha["id"], estados=["RJ", "SP"],
-                                          termos=["marina"], ativo=True)
+                                          termos=["marina"], ativo=True, fonte="google_maps")
     return repo, claude, evo, garimpeiro, campanha
 
 
