@@ -162,7 +162,7 @@ export function formularioVazio(produto: Produto, instancia = ""): Formulario {
   return {
     nome: "",
     produto,
-    nome_atendente: "assistente do Marcos",
+    nome_atendente: "Marcos",
     site_url: "",
     objetivo: "",
     roteiro: "",
@@ -271,7 +271,7 @@ export const LIMITE_ROTEIRO = 20000;
 export function validar(f: Formulario): Erros {
   const e: Erros = {};
   if (!f.nome.trim()) e.nome = "Dê um nome à campanha.";
-  if (!f.nome_atendente.trim()) e.nome_atendente = "Diga como a IA se apresenta.";
+  if (!f.nome_atendente.trim()) e.nome_atendente = "Diga quem assina as mensagens.";
   if (!f.objetivo.trim()) e.objetivo = "Escreva o objetivo da conversa.";
   if (f.site_url.trim() && !/^https?:\/\/\S+$/.test(f.site_url.trim())) e.site_url = "O site precisa começar com https://.";
   if (!/^[A-Za-z0-9_.-]{1,100}$/.test(f.instancia_evolution.trim()))

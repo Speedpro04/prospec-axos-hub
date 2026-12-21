@@ -194,7 +194,7 @@ class RepoMemoria:
     def nova_campanha(self, **campos) -> dict:
         base = {
             "id": str(uuid.uuid4()), "nome": "Campanha", "produto": "programa_atlas",
-            "nome_atendente": "assistente do Marcos", "site_url": None,
+            "nome_atendente": "Marcos", "site_url": None,
             "objetivo": "agendar uma call de 15 minutos", "roteiro": "",
             "limite_diario": 20, "janela_inicio": "09:00", "janela_fim": "18:00",
             "pausa_almoco_inicio": "12:00", "pausa_almoco_fim": "14:00",

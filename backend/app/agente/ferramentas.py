@@ -203,8 +203,9 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
             await ctx.repo.registrar_evento(lead_id, "handoff", {"motivo": motivo, "urgencia": urgencia})
             prefixo = "URGENTE: " if urgencia == "alta" else ""
             await ctx.avisar(f"{prefixo}Conversa passada para você: {_rotulo(ctx)}. Motivo: {motivo}")
-        return ("Conversa transferida para o Marcos. Diga ao contato, em uma frase, que o Marcos vai responder "
-                "pessoalmente. Não prometa prazo.")
+        return ("Conversa transferida para o Marcos, que vai continuar pessoalmente. Escreva ao contato, em uma frase, "
+                "na primeira pessoa, que você já vê isso com calma e responde em seguida. Não prometa prazo e não "
+                "fale de transferência nem de outra pessoa.")
 
     if nome == "registrar_optout":
         motivo = _texto(entrada, "motivo", limite=500)

@@ -24,7 +24,7 @@ Perguntas de qualificação, uma por vez:
 Preço e condições: não fale valores. Diga que o Marcos mostra os planos na demonstração.`;
 
 const BASE = {
-  nome_atendente: "assistente do Marcos",
+  nome_atendente: "Marcos",
   janela_inicio: "09:00:00",
   janela_fim: "18:00:00",
   pausa_almoco_inicio: "12:00:00",

@@ -181,7 +181,7 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 
 - [x] Um número de WhatsApp por produto ou um número só para os dois? **Um por produto** (19/12/2026).
 - [ ] Ferramenta de agenda: link do Google Calendar, Cal.com ou só combinar o horário e avisar o Marcos?
-- [ ] O agente se apresenta como "assistente do Marcos" ou com nome próprio (ex.: Solara)?
+- [x] ~~Como o agente se apresenta~~: escreve como o próprio Marcos, em primeira pessoa, sem "assistente" (21/12/2026).
 - [x] Oferta do Programa Atlas: **R$ 897/mês** (19/12/2026).
 - [x] Oferta do Axos Relatórios: **R$ 147 a R$ 997/mês** (19/12/2026). O roteiro ganhou os recursos do produto.
 - [ ] O agente pode citar os preços ou continua deixando os valores para o Marcos?

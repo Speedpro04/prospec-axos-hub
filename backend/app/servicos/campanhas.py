@@ -21,7 +21,7 @@ NOMES_PRODUTO = {"programa_atlas": "Programa Atlas", "axos_relatorios": "Axos Re
 _INSTANCIA = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 
 PADRAO = {
-    "nome_atendente": "assistente do Marcos",
+    "nome_atendente": "Marcos",
     "site_url": None,
     "roteiro": "",
     "limite_diario": 50,

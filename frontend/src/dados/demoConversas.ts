@@ -47,12 +47,12 @@ const ROTEIROS: Roteiro[] = [
       qualificacao: { "Recebe barcos acima de 45 pés?": "sim", "Quantos?": "uns 20", "Quem decide?": "o dono, mas ele leva a proposta" },
     },
     passos: [
-      [D + 4 * H, "ia", "Oi, Carlos, tudo bem? Sou o assistente do Marcos, do Programa Atlas. A Marina Azul recebe barcos acima de 45 pés?"],
+      [D + 4 * H, "ia", "Oi, Carlos, tudo bem? Aqui é o Marcos, do Programa Atlas. A Marina Azul recebe barcos acima de 45 pés?"],
       [D + 4 * H, "ev", "abordado"],
       [D + 3 * H, "lead", "Tudo, quem fala? Recebemos sim"],
       [D + 3 * H, "ev", "respondeu"],
       [D + 3 * H, "ev", "etapa", { de: "topo", para: "meio" }],
-      [D + 3 * H - 2, "ia", "Sou o assistente digital do Marcos. Quantos barcos grandes vocês têm hoje, mais ou menos?"],
+      [D + 3 * H - 2, "ia", "Uso uma ferramenta de IA para responder as primeiras mensagens, e a conversa de 15 minutos é comigo, ao vivo. Quantos barcos grandes vocês têm hoje, mais ou menos?"],
       [D + 2 * H, "lead", "Uns 20. O dono decide, mas eu levo a proposta pra ele"],
       [D + 2 * H - 1, "ev", "qualificou", { score: 70 }],
       [D + 2 * H - 1, "ev", "etapa", { de: "meio", para: "final" }],
@@ -71,7 +71,7 @@ const ROTEIROS: Roteiro[] = [
       status: "respondeu", score: 45, qualificacao: { "Recebe barcos acima de 45 pés?": "alguns" },
     },
     passos: [
-      [2 * D, "ia", "Oi, Ana, tudo bem? Sou o assistente do Marcos, do Programa Atlas. O Iate Clube do Norte recebe barcos acima de 45 pés?"],
+      [2 * D, "ia", "Oi, Ana, tudo bem? Aqui é o Marcos, do Programa Atlas. O Iate Clube do Norte recebe barcos acima de 45 pés?"],
       [2 * D, "ev", "abordado"],
       [3 * H, "lead", "Oi! Alguns sim. Prefiro falar direto com o Marcos, pode ser?"],
       [3 * H, "ev", "respondeu"],
@@ -90,7 +90,7 @@ const ROTEIROS: Roteiro[] = [
       qualificacao: { "Recebe barcos acima de 45 pés?": "sim", "Quantos?": "35", "Quem decide?": "ela, é a dona" },
     },
     passos: [
-      [3 * D, "ia", "Oi, Beatriz, tudo bem? Sou o assistente do Marcos, do Programa Atlas. A Marina Porto Belo recebe barcos acima de 45 pés?"],
+      [3 * D, "ia", "Oi, Beatriz, tudo bem? Aqui é o Marcos, do Programa Atlas. A Marina Porto Belo recebe barcos acima de 45 pés?"],
       [3 * D, "ev", "abordado"],
       [2 * D, "lead", "Recebemos, uns 35. Do que se trata?"],
       [2 * D, "ev", "respondeu"],
@@ -112,7 +112,7 @@ const ROTEIROS: Roteiro[] = [
     pendente: true,
     lead: { nome: "Joaquim Prado", empresa: "Marina Bracuí", telefone: "+5524998877001", cidade: "Angra dos Reis", uf: "RJ", status: "respondeu" },
     passos: [
-      [5 * H, "ia", "Oi, Joaquim, tudo bem? Sou o assistente do Marcos, do Programa Atlas. A Marina Bracuí recebe barcos acima de 45 pés?"],
+      [5 * H, "ia", "Oi, Joaquim, tudo bem? Aqui é o Marcos, do Programa Atlas. A Marina Bracuí recebe barcos acima de 45 pés?"],
       [5 * H, "ev", "abordado"],
       [1, "lead", "Oi, recebemos alguns. Como funciona?"],
       [1, "ev", "respondeu"],
@@ -125,7 +125,7 @@ const ROTEIROS: Roteiro[] = [
     produto: "programa_atlas",
     lead: { nome: "Felipe Duarte", empresa: "Náutica Guarujá", telefone: "+5513997001122", cidade: "Guarujá", uf: "SP", status: "abordado" },
     passos: [
-      [2 * H, "ia", "Oi, Felipe, tudo bem? Sou o assistente do Marcos, do Programa Atlas. A Náutica Guarujá recebe barcos acima de 45 pés?"],
+      [2 * H, "ia", "Oi, Felipe, tudo bem? Aqui é o Marcos, do Programa Atlas. A Náutica Guarujá recebe barcos acima de 45 pés?"],
       [2 * H, "ev", "abordado"],
     ],
   },
@@ -135,7 +135,7 @@ const ROTEIROS: Roteiro[] = [
     produto: "programa_atlas",
     lead: { nome: "Sérgio Lopes", empresa: "Marina Itajaí", telefone: "+5547996554433", cidade: "Itajaí", uf: "SC", status: "perdido" },
     passos: [
-      [4 * D, "ia", "Oi, Sérgio, tudo bem? Sou o assistente do Marcos, do Programa Atlas. A Marina Itajaí recebe barcos acima de 45 pés?"],
+      [4 * D, "ia", "Oi, Sérgio, tudo bem? Aqui é o Marcos, do Programa Atlas. A Marina Itajaí recebe barcos acima de 45 pés?"],
       [4 * D, "ev", "abordado"],
       [3 * D, "lead", "Não, aqui só barco até 30 pés"],
       [3 * D, "ev", "respondeu"],
@@ -155,7 +155,7 @@ const ROTEIROS: Roteiro[] = [
       qualificacao: { "Que tipo de inspeção?": "ultrassom e líquido penetrante", "Laudos por mês?": "uns 80", "Equipe?": "6 inspetores", "Ferramenta hoje?": "Word" },
     },
     passos: [
-      [D + 6 * H, "ia", "Oi, Rafael, tudo bem? Sou o assistente do Marcos, do Axos Relatórios. Que tipo de inspeção a Inspeções Vale faz?"],
+      [D + 6 * H, "ia", "Oi, Rafael, tudo bem? Aqui é o Marcos, do Axos Relatórios. Que tipo de inspeção a Inspeções Vale faz?"],
       [D + 6 * H, "ev", "abordado"],
       [D + 2 * H, "lead", "Ultrassom e LP. Somos 6, uns 80 laudos por mês, tudo no Word"],
       [D + 2 * H, "ev", "respondeu"],
@@ -174,7 +174,7 @@ const ROTEIROS: Roteiro[] = [
     produto: "axos_relatorios",
     lead: { nome: "Mariana Costa", empresa: "END Sul Inspeções", telefone: "+5541996332211", cidade: "Curitiba", uf: "PR", status: "respondeu", score: 50 },
     passos: [
-      [7 * H, "ia", "Oi, Mariana, tudo bem? Sou o assistente do Marcos, do Axos Relatórios. Que tipo de inspeção vocês fazem?"],
+      [7 * H, "ia", "Oi, Mariana, tudo bem? Aqui é o Marcos, do Axos Relatórios. Que tipo de inspeção vocês fazem?"],
       [7 * H, "ev", "abordado"],
       [90, "lead", "Partícula magnética, principalmente"],
       [90, "ev", "respondeu"],
@@ -188,7 +188,7 @@ const ROTEIROS: Roteiro[] = [
     produto: "axos_relatorios",
     lead: { nome: "Paulo Nunes", empresa: "Laudos PN", telefone: "+5511995223344", cidade: "São Paulo", uf: "SP", status: "respondeu" },
     passos: [
-      [2 * D, "ia", "Oi, Paulo, tudo bem? Sou o assistente do Marcos, do Axos Relatórios. Que tipo de inspeção a Laudos PN faz?"],
+      [2 * D, "ia", "Oi, Paulo, tudo bem? Aqui é o Marcos, do Axos Relatórios. Que tipo de inspeção a Laudos PN faz?"],
       [2 * D, "ev", "abordado"],
       [D, "lead", "Estou viajando, falo semana que vem"],
       [D, "ev", "respondeu"],
@@ -202,7 +202,7 @@ const ROTEIROS: Roteiro[] = [
     produto: "axos_relatorios",
     lead: { nome: "Henrique Alves", empresa: "HA Inspeções", telefone: "+5531994112233", cidade: "Belo Horizonte", uf: "MG", status: "optout" },
     passos: [
-      [3 * D, "ia", "Oi, Henrique, tudo bem? Sou o assistente do Marcos, do Axos Relatórios. Que tipo de inspeção vocês fazem?"],
+      [3 * D, "ia", "Oi, Henrique, tudo bem? Aqui é o Marcos, do Axos Relatórios. Que tipo de inspeção vocês fazem?"],
       [3 * D, "ev", "abordado"],
       [3 * D - 60, "lead", "Não tenho interesse, pare de mandar"],
       [3 * D - 60, "ev", "respondeu"],

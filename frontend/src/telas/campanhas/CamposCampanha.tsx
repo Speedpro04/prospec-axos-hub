@@ -155,7 +155,7 @@ export function AbaGeral({ f, mudar, erros, nova }: PropsAba) {
       </Campo>
 
       <div className="grid gap-5 md:grid-cols-2">
-        <Campo id="atendente" rotulo="Como a IA se apresenta" erro={erros.nome_atendente} ajuda="Exemplo: assistente do Marcos.">
+        <Campo id="atendente" rotulo="Quem assina as mensagens" erro={erros.nome_atendente} ajuda="A IA escreve em primeira pessoa com este nome. Exemplo: Marcos.">
           {(a) => (
             <input {...a} value={f.nome_atendente} maxLength={80} onChange={(e) => mudar({ nome_atendente: e.target.value })} className={`${classeCampo} ${classeErro(erros.nome_atendente)}`} />
           )}

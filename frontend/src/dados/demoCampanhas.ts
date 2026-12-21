@@ -103,7 +103,7 @@ export async function simularDemo(
     const nome = lead.nome?.trim() ? `, ${lead.nome.trim()}` : "";
     const primeira = perguntas[0] ? ` ${perguntas[0]}` : ` Posso te contar em 1 minuto como funciona?`;
     return {
-      texto: `Oi${nome}, tudo bem? Sou o ${campanha.nome_atendente}, do ${produto}.${primeira}`,
+      texto: `Oi${nome}, tudo bem? Aqui é o ${campanha.nome_atendente}, do ${produto}.${primeira}`,
       acoes: [], humano: false, encerrado: false, custo_usd: custo,
     };
   }
