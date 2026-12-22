@@ -8,7 +8,7 @@ from datetime import date, datetime
 from postgrest.exceptions import APIError
 from supabase import Client, create_client
 
-from app.repo import CONFIG_PADRAO, GARIMPO_PADRAO, garimpo_padrao
+from app.repo import CONFIG_PADRAO, GARIMPO_PADRAO, garimpo_padrao, ocupados_dos_eventos
 
 _CAMPOS_DATA = ("abordado_em", "criado_em", "atualizado_em", "ultima_mensagem_em",
                 "ultima_entrada_em", "ultima_saida_em", "reiniciada_em")
@@ -232,6 +232,22 @@ class RepoSupabase:
         for linha in linhas:
             linha["campanha_id"] = (linha.pop("leads", None) or {}).get("campanha_id")
         return linhas
+
+    async def horarios_ocupados(self, momento, exceto_lead=None):
+        linhas = await self._varios(
+            self._t("eventos").select("lead_id, dados, leads!inner(status)")
+            .eq("tipo", "agendou").eq("leads.status", "agendado")
+            .order("criado_em", desc=True).limit(1000))
+        for linha in linhas:
+            linha["status"] = linha.pop("leads")["status"]
+        return ocupados_dos_eventos(linhas, momento, exceto_lead)
+
+    async def agendamento(self, lead_id, desde=None):
+        consulta = self._t("eventos").select("dados").eq("lead_id", lead_id).eq("tipo", "agendou")
+        if desde is not None:
+            consulta = consulta.gte("criado_em", desde.isoformat())
+        linha = await self._um(consulta.order("criado_em", desc=True))
+        return linha["dados"] if linha and (linha["dados"] or {}).get("quando") else None
 
     async def ultimo_uso_ia(self):
         linha = await self._um(self._t("uso_ia").select("criado_em").order("criado_em", desc=True))

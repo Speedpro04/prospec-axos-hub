@@ -69,6 +69,24 @@ def garimpo_padrao(produto: str) -> dict:
             **{k: list(v) for k, v in GARIMPO_PADRAO[produto].items()}}
 
 
+def ocupados_dos_eventos(linhas: list[dict], momento: datetime, exceto_lead: str | None) -> list[datetime]:
+    """`linhas`: eventos "agendou" com o `status` atual do lead, do mais novo ao mais antigo.
+
+    Vale só o último horário de cada lead (quem remarca libera o antigo) e só de quem continua agendado.
+    """
+    vistos: set[str] = set()
+    saida = []
+    for linha in linhas:
+        inicio = (linha.get("dados") or {}).get("inicio")
+        if not inicio or linha["lead_id"] in vistos:  # sem início: marcado à mão no painel ou antes de 22/12/2026
+            continue
+        vistos.add(linha["lead_id"])
+        quando = datetime.fromisoformat(inicio)
+        if linha["lead_id"] != exceto_lead and linha["status"] == "agendado" and quando > momento.replace(tzinfo=None):
+            saida.append(quando)
+    return sorted(saida)
+
+
 class Repo(Protocol):
     async def campanha(self, campanha_id: str) -> dict | None: ...
     async def campanhas_ativas(self) -> list[dict]: ...
@@ -120,6 +138,12 @@ class Repo(Protocol):
     async def campanhas_todas(self) -> list[dict]: ...
     async def eventos_desde(self, desde: datetime, tipos: tuple[str, ...]) -> list[dict]:
         """Eventos dos tipos pedidos, do mais novo ao mais antigo, com `campanha_id` do lead."""
+        ...
+    async def horarios_ocupados(self, momento: datetime, exceto_lead: str | None = None) -> list[datetime]:
+        """Conversas marcadas daqui para a frente nos dois produtos (Brasília, sem fuso), menos a do próprio lead."""
+        ...
+    async def agendamento(self, lead_id: str, desde: datetime | None = None) -> dict | None:
+        """O último horário marcado com o lead (`quando`, `canal`...), depois de `desde` (conversa recomeçada)."""
         ...
     async def ultimo_uso_ia(self) -> datetime | None: ...
     async def eh_operador(self, user_id: str) -> bool: ...
@@ -387,6 +411,17 @@ class RepoMemoria:
                 lead = self.leads.get(e["lead_id"]) if e["lead_id"] else None
                 saida.append({**e, "campanha_id": lead["campanha_id"] if lead else None})
         return saida
+
+    async def horarios_ocupados(self, momento, exceto_lead=None):
+        linhas = [{**e, "status": self.leads[e["lead_id"]]["status"]} for e in reversed(self.eventos)
+                  if e["tipo"] == "agendou" and e["lead_id"] in self.leads]
+        return ocupados_dos_eventos(linhas, momento, exceto_lead)
+
+    async def agendamento(self, lead_id, desde=None):
+        for e in reversed(self.eventos):
+            if e["lead_id"] == lead_id and e["tipo"] == "agendou" and (desde is None or e["criado_em"] >= desde):
+                return e["dados"] if e["dados"].get("quando") else None
+        return None
 
     async def ultimo_uso_ia(self):
         return max((u["criado_em"] for u in self.usos), default=None)

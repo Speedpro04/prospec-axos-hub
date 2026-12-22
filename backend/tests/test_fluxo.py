@@ -17,9 +17,10 @@ def recebida(t, id_, de_mim=False, tel=TESTE):
     return MensagemRecebida(telefone=tel, texto=t, evolution_id=id_, de_mim=de_mim, instancia="teste")
 
 
-async def test_resposta_com_agendamento_avisa_marcos(montar):
+async def test_resposta_com_agendamento_avisa_marcos(montar, monkeypatch):
+    monkeypatch.setattr("app.servicos.atendimento.agora", lambda _f: QUARTA_10H)
     repo, evo, claude, at, camp = montar(
-        resposta(ferramenta("agendar_call", {"quando": "quinta 15h", "canal": "video", "observacao": ""})),
+        resposta(ferramenta("agendar_call", {"inicio": "2026-12-17T15:00", "canal": "video", "observacao": ""})),
         resposta(texto("Combinado, quinta às 15h por vídeo. O Marcos te manda o link.")),
     )
     lead = repo.novo_lead(camp["id"], TESTE, nome="Carlos", status="abordado")

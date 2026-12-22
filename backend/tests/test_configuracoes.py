@@ -77,8 +77,8 @@ async def test_aviso_usa_o_numero_da_tela_e_respeita_o_liga_desliga(montar):
     async def avisar(texto, tipo="handoff"):
         await at.avisar(texto, "atlas", tipo)
 
-    ctx = Contexto(repo=repo, campanha=camp, lead=lead, conversa=conversa, avisar=avisar)
-    await executar("agendar_call", {"quando": "terça 10h", "canal": "video", "observacao": ""}, ctx)
+    ctx = Contexto(repo=repo, campanha=camp, lead=lead, conversa=conversa, avisar=avisar, momento=QUARTA_10H)
+    await executar("agendar_call", {"inicio": "2026-12-21T10:00", "canal": "video", "observacao": ""}, ctx)
     assert len(evo.enviadas) == enviadas  # aviso de agendamento desligado
     assert repo.leads[lead["id"]]["status"] == "agendado"  # a ação acontece do mesmo jeito
 

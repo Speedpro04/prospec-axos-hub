@@ -7,7 +7,9 @@ Os roteiros pedem: evitar véspera e feriado (24/12, 25/12, 31/12, 1/1, Carnaval
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+import re
+from collections.abc import Collection
+from datetime import date, datetime, time, timedelta
 
 DIAS_SEMANA = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"]
 
@@ -53,3 +55,86 @@ def proximos_dias_uteis(momento: datetime, quantos: int = 6) -> list[date]:
 
 def por_extenso(dia: date) -> str:
     return f"{DIAS_SEMANA[dia.weekday()]} {dia:%d/%m}"
+
+
+# --- agenda do Marcos (22/12/2026: "das 8:00 às 18:00 estou disponível") ---------------------------------------------
+# Uma só para os dois produtos. Os horários são de Brasília, sem fuso no objeto. Cada conversa ocupa meia hora
+# (15 minutos e uma folga), então a última começa às 17h30.
+ABRE, FECHA = time(8), time(18)
+DURACAO = timedelta(minutes=30)
+ULTIMO_INICIO = (datetime.combine(date.min, FECHA) - DURACAO).time()
+_PREFERIDAS = (time(10), time(15))  # o que a IA oferece quando está livre
+
+
+def hora_falada(hora: time | datetime) -> str:
+    return f"{hora.hour}h{hora.minute:02d}" if hora.minute else f"{hora.hour}h"
+
+
+def quando_por_extenso(inicio: datetime) -> str:
+    return f"{DIAS_SEMANA[inicio.weekday()]}, {inicio:%d/%m/%Y}, às {hora_falada(inicio)}"
+
+
+def ler_inicio(valor) -> datetime | None:
+    """Data e hora em ISO, no horário de Brasília (um fuso escrito junto é ignorado), ou None."""
+    if not isinstance(valor, str) or len(valor.strip()) < 13:  # só a data não serve
+        return None
+    try:
+        return datetime.fromisoformat(valor.strip()).replace(tzinfo=None, second=0, microsecond=0)
+    except ValueError:
+        return None
+
+
+# números que não são hora: datas, durações, medidas e valores ("28/12", "15 minutos", "30 dias", "45 pés", "R$ 10")
+_NAO_E_HORA = re.compile(r"\d+/\d+(?:/\d+)?|r\$\s*[\d.,]+|\bdia \d+|\d+\s*(?:min|dia|pés|pes|embarca|barco|iate|laudo|inspetor|%)", re.I)
+
+
+def hora_citada(inicio: datetime, falas: Collection[str]) -> bool:
+    """Se a hora já apareceu na conversa (na fala do contato ou numa oferta anterior do Marcos).
+
+    Hora por extenso ("três da tarde") não conta: a IA repete em número, e na resposta seguinte ela já apareceu.
+    """
+    horas = {inicio.hour, inicio.hour - 12} if inicio.hour > 12 else {inicio.hour}
+    return any(int(n) in horas for fala in falas for n in re.findall(r"(?<!\d)\d{1,2}(?!\d)", _NAO_E_HORA.sub(" ", fala)))
+
+
+def livre(inicio: datetime, ocupados: Collection[datetime]) -> bool:
+    return all(abs(inicio - o) >= DURACAO for o in ocupados)
+
+
+def recusa(inicio: datetime, momento: datetime, ocupados: Collection[datetime]) -> str | None:
+    """Por que esse horário não pode ser marcado, ou None se pode."""
+    if inicio.date() <= momento.date():
+        return "a conversa só pode ser marcada a partir de amanhã"
+    if dia_sem_conversa(inicio.date()):
+        return f"{por_extenso(inicio.date())} não é dia de conversa (fim de semana, feriado ou véspera)"
+    if not ABRE <= inicio.time() <= ULTIMO_INICIO:
+        return f"o horário é das {hora_falada(ABRE)} às {hora_falada(FECHA)}, com início até as {hora_falada(ULTIMO_INICIO)}"
+    if not livre(inicio, ocupados):
+        return f"{por_extenso(inicio.date())} às {hora_falada(inicio)} já está ocupado"
+    return None
+
+
+def sugestoes(momento: datetime, ocupados: Collection[datetime] = (), quantas: int = 2) -> list[datetime]:
+    """Horários livres para oferecer, um por dia útil: 10h num dia, 15h no outro, ou o livre mais perto disso."""
+    saida: list[datetime] = []
+    for dia in proximos_dias_uteis(momento, 30):
+        preferido = datetime.combine(dia, _PREFERIDAS[len(saida) % len(_PREFERIDAS)])
+        vagas, vaga = [], datetime.combine(dia, ABRE)
+        while vaga.time() <= ULTIMO_INICIO:
+            if livre(vaga, ocupados):
+                vagas.append(vaga)
+            vaga += DURACAO
+        if vagas:
+            saida.append(min(vagas, key=lambda v: abs(v - preferido)))
+        if len(saida) == quantas:
+            break
+    return saida
+
+
+def agenda_para_o_prompt(momento: datetime, ocupados: Collection[datetime] = ()) -> str:
+    dias = set(proximos_dias_uteis(momento))
+    cheios = [f"{por_extenso(o.date())} às {hora_falada(o)}" for o in sorted(ocupados) if o.date() in dias]
+    texto = (f"das {hora_falada(ABRE)} às {hora_falada(FECHA)} (a conversa começa no máximo às "
+             f"{hora_falada(ULTIMO_INICIO)}). Para oferecer: "
+             + " ou ".join(f"{por_extenso(s.date())} às {hora_falada(s)}" for s in sugestoes(momento, ocupados)))
+    return texto + (f". Já ocupados, meia hora cada: {', '.join(cheios)}" if cheios else "")

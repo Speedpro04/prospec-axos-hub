@@ -6,12 +6,16 @@ novo antes de executar, porque o conteúdo vem do modelo.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Awaitable, Callable
 
+from app.agente import calendario
+from app.horario import agora
 from app.midia_info import ROTULO
 from app.repo import Repo
 
@@ -57,10 +61,12 @@ FERRAMENTAS: list[dict] = [
     {
         "name": "agendar_call",
         "description": "Registra que o contato aceitou a conversa de 15 minutos e confirmou dia e horário. Avisa o "
-                       "Marcos. Use só depois da confirmação do contato, nunca ao propor horários.",
+                       "Marcos. Use só depois da confirmação do contato, nunca ao propor horários. Uma vez só: se a fase da conversa diz que já está marcada, use "
+                       "apenas se o contato pedir para mudar o horário ou o canal.",
         "strict": True,
         "input_schema": _obj({
-            "quando": {"type": "string", "description": "Data e hora combinadas, como o contato disse ou em ISO."},
+            "inicio": {"type": "string", "description": "Data e hora combinadas, no horário de Brasília, no formato "
+                       "AAAA-MM-DDTHH:MM. Exemplo: 2027-03-15T14:30."},
             "canal": {"type": "string", "enum": ["ligacao", "video", "whatsapp"]},
             "observacao": {"type": "string", "description": "Algo que o Marcos precisa saber antes da conversa."},
         }),
@@ -132,11 +138,66 @@ class Contexto:
     midias: list[dict] = field(default_factory=list)            # arquivos da campanha
     midias_enviadas: set[str] = field(default_factory=set)      # ids já enviados nesta conversa
     midias_para_enviar: list[dict] = field(default_factory=list)  # saem depois do texto desta resposta
+    ocupados: list[datetime] = field(default_factory=list)  # conversas já marcadas com outros contatos (Brasília)
+    agendado: dict | None = None     # a conversa já marcada com este contato (`quando` e `canal`)
+    agenda_recusada: str = ""         # o último pedido de horário recusado nesta resposta (para a reescrita saber)
+    falas: list[str] | None = None    # a conversa até aqui, para conferir se o horário foi combinado
+    momento: datetime | None = None  # agora, no horário de Brasília
     historico_cortado: bool = False  # a conversa passou do limite de histórico: o começo ficou de fora
+
+
+CANAL_FALADO = {"ligacao": "ligação", "video": "vídeo", "whatsapp": "WhatsApp"}
 
 
 class EntradaInvalida(ValueError):
     pass
+
+
+_marcando = asyncio.Lock()  # dois contatos fechando o mesmo horário ao mesmo tempo: um espera o outro gravar
+
+
+async def _agendar(entrada: dict, ctx: Contexto) -> str:
+    """Marca a conversa, se o horário estiver na faixa do Marcos e livre. Senão, nada é gravado."""
+    inicio = calendario.ler_inicio(entrada.get("inicio"))
+    if inicio is None:
+        raise EntradaInvalida("campo 'inicio' precisa ser data e hora no formato AAAA-MM-DDTHH:MM")
+    canal = _escolha(entrada, "canal", {"ligacao", "video", "whatsapp"})
+    obs = _texto(entrada, "observacao", obrigatorio=False, limite=500)
+    momento = (ctx.momento or agora("America/Sao_Paulo")).replace(tzinfo=None)
+    quando = calendario.quando_por_extenso(inicio)
+    anterior = ctx.agendado
+    # Marcos, 22/12/2026: a cada mensagem depois de marcado, a IA registrava o mesmo horário e ele recebia outro aviso
+    if anterior and anterior.get("canal") == canal and str(anterior["quando"]).lower().startswith(quando.lower()):
+        return ("Essa conversa já está marcada: nada novo foi registrado. Não confirme de novo; responda só o que a "
+                "pessoa disse, em uma frase curta, sem pergunta.")
+    async with _marcando:
+        if not ctx.simulacao:  # confere de novo: alguém pode ter marcado enquanto a IA escrevia
+            ctx.ocupados = await ctx.repo.horarios_ocupados(momento, ctx.lead["id"])
+        motivo = calendario.recusa(inicio, momento, ctx.ocupados)
+        opcoes = " ou ".join(calendario.quando_por_extenso(s) for s in calendario.sugestoes(momento, ctx.ocupados))
+        if not motivo and ctx.falas is not None and not calendario.hora_citada(inicio, ctx.falas):
+            log.warning("Agendamento sem horário combinado, ignorado: %s", quando)
+            ctx.agenda_recusada = (f"NADA foi marcado: o contato ainda não confirmou {quando}. Não diga que está "
+                                   f"marcado. Se ele pediu esse horário, pergunte se confirma; se não, ofereça: {opcoes}.")
+            return f"{ctx.agenda_recusada} Só chame esta ferramenta depois da resposta dele."
+        if motivo:
+            ctx.agenda_recusada = (f"NADA foi marcado: {motivo}. Diga ao contato, com gentileza, que nesse horário você "
+                                   f"não consegue e ofereça: {opcoes}.")
+            return f"{ctx.agenda_recusada} Espere ele confirmar antes de chamar esta ferramenta de novo."
+        ctx.agenda_recusada = ""
+        ctx.acoes.append({"ferramenta": "agendar_call", "entrada": {**entrada, "quando": quando}})
+        ctx.lead["status"] = "agendado"
+        ctx.agendado = {"quando": quando, "canal": canal}
+        if not ctx.simulacao:
+            await ctx.repo.registrar_evento(ctx.lead["id"], "agendou", {
+                "quando": quando, "inicio": inicio.isoformat(timespec="minutes"), "canal": canal, "observacao": obs})
+            await ctx.repo.atualizar_lead(ctx.lead["id"], status="agendado")
+    if not ctx.simulacao:
+        titulo = "Call remarcada" if anterior else "Call agendada"  # curto: o resumo fica na ficha, no painel
+        await ctx.avisar(f"{titulo}: {_rotulo(ctx)}. {quando[0].upper()}{quando[1:]}, por {CANAL_FALADO[canal]}.",
+                         "agendamento")
+    return (f"Conversa registrada para {quando}, por {CANAL_FALADO[canal]}. Agora só confirme dia, hora e canal e se "
+            "despeça, em uma frase curta. Sem pergunta, sem assunto novo e sem falar do produto ou do teste grátis.")
 
 
 def _texto(entrada: dict, campo: str, obrigatorio: bool = True, limite: int = 1000) -> str:
@@ -187,6 +248,9 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
             return ("Nada foi transferido: o próprio motivo diz que não é caso de transferência. Siga a conversa com o "
                     "contato, sem comentar isso com ele, e não chame esta ferramenta sem motivo real.")
 
+    if nome == "agendar_call":
+        return await _agendar(entrada, ctx)
+
     ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
 
     if nome == "registrar_qualificacao":
@@ -209,18 +273,6 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
             await ctx.repo.atualizar_lead(lead_id, **campos)
             await ctx.repo.registrar_evento(lead_id, "qualificou", {"score": score, "resumo": resumo})
         return "Qualificação registrada."
-
-    if nome == "agendar_call":
-        quando = _texto(entrada, "quando", limite=200)
-        canal = _escolha(entrada, "canal", {"ligacao", "video", "whatsapp"})
-        obs = _texto(entrada, "observacao", obrigatorio=False, limite=500)
-        ctx.lead["status"] = "agendado"
-        if gravar:
-            await ctx.repo.atualizar_lead(lead_id, status="agendado")
-            await ctx.repo.registrar_evento(lead_id, "agendou", {"quando": quando, "canal": canal, "observacao": obs})
-            await ctx.avisar(f"Call agendada: {_rotulo(ctx)}. Quando: {quando}. Canal: {canal}. {obs}".strip(),
-                             "agendamento")
-        return f"Conversa registrada para {quando} ({canal}). Confirme o horário com o contato em uma frase."
 
     if nome == "transferir_para_humano":
         motivo = _texto(entrada, "motivo", limite=500)

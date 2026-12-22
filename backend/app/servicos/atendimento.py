@@ -383,7 +383,8 @@ class Atendimento:
         await self.repo.registrar_uso(conversa_id, self.agente_modelo, uso, custo)
         do_site = next(m for m in reversed(historico) if guarda.site_enviado([m], campanha.get("site_url")))
         outro_dia = do_site["criado_em"].astimezone(momento.tzinfo).date() != momento.date()
-        texto = convite.texto(nome, momento, "vídeo" in do_site["texto"].lower(), outro_dia)
+        texto = convite.texto(nome, momento, "vídeo" in do_site["texto"].lower(), outro_dia,
+                              await self.repo.horarios_ocupados(momento))
         cabe = await self._cabe_convite(conversa_id)  # a pessoa pode ter escrito enquanto o nome era conferido
         if cabe is None:
             return "nao_cabe"
@@ -454,7 +455,11 @@ class Atendimento:
                            midias=midias, midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")},
                            historico_cortado=len(historico) >= self.max_historico)
             try:
-                resultado = await self.agente.responder(ctx, historico, agora(self.fuso))
+                momento = agora(self.fuso)
+                ctx.ocupados = await self.repo.horarios_ocupados(momento, lead["id"])
+                if lead["status"] == "agendado":
+                    ctx.agendado = await self.repo.agendamento(lead["id"], conversa.get("reiniciada_em"))
+                resultado = await self.agente.responder(ctx, historico, momento)
             except Exception as erro:
                 log.exception("Erro na chamada ao modelo")
                 await self.repo.registrar_evento(lead["id"], "erro", {"etapa": "agente", "erro": str(erro)[:500]})

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -76,7 +77,8 @@ def retomada(historico: list[dict]) -> bool:
 
 
 def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
-            historico: list[dict] | None = None, nome_perguntado: bool | None = None) -> list[dict]:
+            historico: list[dict] | None = None, nome_perguntado: bool | None = None,
+            ocupados: Collection[datetime] = (), agendado: dict | None = None) -> list[dict]:
     """Bloco fixo (com cache) e bloco variável. Com `historico`, leva a fase da conversa e o uso do nome."""
     produto, site = campanha.get("produto"), campanha.get("site_url")
     fase: dict = {}
@@ -102,7 +104,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": bloco_variavel(lead, momento, nome_perguntado=nome_perguntado, produto=produto,
-                                                 site=site, **fase)},
+                                                 site=site, ocupados=ocupados, agendado=agendado, **fase)},
     ]
 
 
@@ -189,13 +191,17 @@ class Agente:
             return None, "guardrail: " + "; ".join(restantes)[:300]
         return novo, None
 
-    async def _escrever_de_novo(self, system: list[dict], base: list[dict], acoes: list[dict], uso_total: dict) -> str:
+    async def _escrever_de_novo(self, system: list[dict], base: list[dict], acoes: list[dict], uso_total: dict,
+                               rascunho: str = "") -> str:
         """Pede só o texto da mensagem, sem ferramentas, quando a resposta veio vazia."""
         log.warning("Resposta sem texto: pedindo a mensagem de novo")
         feito = list(dict.fromkeys(_ACAO_FALADA.get(a.get("ferramenta"), "usou uma ferramenta") for a in acoes))
         ja_feito = f"Nesta resposta você já {', '.join(feito)}: isso está feito. " if feito else ""
         aviso = {"type": "text", "text": f"Instrução interna: {ja_feito}Falta a mensagem para o contato. Escreva agora, "
                                          "no mesmo tom. Responda só com o texto da mensagem."}
+        if rascunho:  # escrito junto com a ferramenta: não chegou a ninguém
+            aviso["text"] += (f"\n\nSeu rascunho, que NÃO foi enviado (o contato não viu nada): \"{rascunho}\". Se ainda "
+                              "servir, mande esse texto.")
         resposta = await self._chamar([*system, aviso], base, None)
         _somar(uso_total, uso_de(resposta.usage))
         return "" if resposta.stop_reason in ("refusal", "max_tokens") else limpar_texto(_texto_final(resposta))
@@ -207,12 +213,16 @@ class Agente:
         # a pessoa acabou de perguntar do assunto: a resposta não volta para "como foi o seu dia?"
         respondendo = guarda.puxa_assunto(guarda.falas_finais_do_lead(historico), ctx.campanha.get("produto"))
         gestao = gestao_liberada(historico, ctx.historico_cortado) and not retomada(historico)
-        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome)
+        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome, ctx.ocupados,
+                         ctx.agendado)
+        ctx.momento = momento
+        ctx.falas = [m["texto"] for m in historico]
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
         uso_total: dict = {}
         custo = 0.0
         voltas = 0
+        rascunho = ""  # texto escrito junto com uma ferramenta
 
         while True:
             resposta = await self._chamar(system, mensagens, lista_ferramentas)
@@ -227,9 +237,12 @@ class Agente:
 
             if resposta.stop_reason != "tool_use":
                 texto = limpar_texto(_texto_final(resposta))
+                if ctx.agenda_recusada:  # a reescrita não vê as ferramentas: sem isto, confirmaria o horário recusado
+                    system = [*system, {"type": "text", "text": f"Agenda, nesta resposta: {ctx.agenda_recusada}"}]
                 if not texto and not ctx.midias_para_enviar:
                     # às vezes o modelo usa a ferramenta e encerra sem escrever: o contato ficaria sem resposta
-                    texto = await self._escrever_de_novo(system, montar_mensagens(historico), ctx.acoes, uso_total)
+                    texto = await self._escrever_de_novo(system, montar_mensagens(historico), ctx.acoes, uso_total,
+                                                        rascunho)
                     custo = custo_usd(uso_total)
                     if not texto:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
@@ -251,6 +264,7 @@ class Agente:
                 return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
                                  motivo_parada="limite_voltas", uso=uso_total, custo_usd=custo)
 
+            rascunho = limpar_texto(_texto_final(resposta)) or rascunho
             mensagens.append({"role": "assistant", "content": resposta.content})
             resultados = []
             for bloco in resposta.content:
