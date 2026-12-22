@@ -247,6 +247,8 @@ export function textoEvento(ev: Evento, onde: "chat" | "ficha"): TextoEvento | n
       return onde === "ficha" ? { texto: "Primeira mensagem enviada" } : null;
     case "followup":
       return { texto: `Follow-up ${dado(ev, "numero") || ""} enviado`.replace("  ", " ") };
+    case "convite_site":
+      return { texto: "Convite com o teste grátis enviado (10 minutos depois do site)" };
     case "sem_resposta":
       return { texto: "Sem resposta depois dos follow-ups" };
     case "respondeu":

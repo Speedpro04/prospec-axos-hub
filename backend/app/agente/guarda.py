@@ -207,6 +207,11 @@ def site_enviado(historico: list[dict], site_url: str | None) -> bool:
                                  for m in historico)
 
 
+def teste_citado(historico: list[dict]) -> bool:
+    """Se o Marcos (IA ou ele mesmo) já falou dos 30 dias de teste nesta conversa."""
+    return any(m.get("autor") in ("ia", "humano") and "30 dias" in (m.get("texto") or "") for m in historico)
+
+
 def cumprimenta(texto: str) -> bool:
     return bool(_CUMPRIMENTO.search(_sem_acento(texto or "")))
 

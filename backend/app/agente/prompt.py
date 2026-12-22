@@ -187,7 +187,7 @@ ORIGEM_FALADA = {
 
 def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produto: str | None, site: str | None,
           site_enviado: bool, puxou_agora: bool, perguntou_conhece: bool, cumprimentou: bool, cita: bool,
-          o_que_e: bool = False, retomada: bool = False) -> str:
+          o_que_e: bool = False, retomada: bool = False, teste_citado: bool = False) -> str:
     """O que fazer nesta fala: a introdução e, depois dela, a ordem do assunto profissional (AGENT.md, seção 2)."""
     if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:  # a introdução (Marcos: "a introdução tá ótima")
         return (f"apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu {trocas} de "
@@ -214,6 +214,9 @@ def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produ
     elif gestao_liberada:
         partes = [f"assunto profissional, perguntas sobre a gestão da empresa: já pode perguntar ({gestao}), uma por "
                   "mensagem, e depois convidar para a conversa de 15 minutos"]
+        if produto == "programa_atlas" and not teste_citado:  # Marcos, 22/12/2026
+            partes.append("Quando fizer esse convite, conte também que a Marina pode começar com 30 dias de teste grátis, "
+                          "liberado por você nessa conversa")
     elif entrada:
         partes = [f"entrar no assunto profissional: diga em uma frase o motivo do contato, com mistério, e termine com "
                   f'uma pergunta só: "Você já conhece o {nome}, ...?", com o nome da pessoa no lugar das '
@@ -249,7 +252,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    assunto_puxado: bool = False, produto: str | None = None, site: str | None = None,
                    site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
-                   retomada: bool = False) -> str:
+                   retomada: bool = False, teste_citado: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -262,7 +265,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
     if trocas is not None:
         campos.append(("Fase da conversa", _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado,
                                                  puxou_agora, perguntou_conhece, cumprimentou, cita,
-                                                 o_que_e, retomada)))
+                                                 o_que_e, retomada, teste_citado)))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (
