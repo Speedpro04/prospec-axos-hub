@@ -107,10 +107,87 @@ def test_contato_mostra_a_fase_e_nao_mostra_o_nome_do_cadastro():
     assert "Marcos (teste)" not in texto and "Empresa: Marina Teste" in texto
     assert "apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu 1 de 2 falas suas)" in texto
     assert "Nome de quem conversa: ainda não perguntado" in texto
-    assert "assunto profissional: a apresentação já foi feita" in bloco_variavel(lead, agora, 2, True)
-    puxou = bloco_variavel(lead, agora, 0, False, assunto_puxado=True)
-    assert "assunto profissional: a pessoa puxou o assunto" in puxou and "apresente-se" in puxou
-    assert "apresente-se" not in bloco_variavel(lead, agora, 1, True, assunto_puxado=True)  # nome já perguntado
+    puxou = bloco_variavel(lead, agora, 0, False, assunto_puxado=True, puxou_agora=True)
+    assert "A pessoa perguntou do assunto" in puxou and "apresente-se" in puxou
+    assert "apresente-se" not in bloco_variavel(lead, agora, 1, True, assunto_puxado=True, puxou_agora=True)
+
+
+def test_ordem_do_assunto_profissional():
+    # Marcos (21/12/2026): primeiro "você já conhece o Programa Atlas?", o site com interesse e as perguntas da
+    # gestão da Marina ("quantas embarcações") só depois da 6ª mensagem.
+    from datetime import datetime
+    from app.agente.prompt import bloco_variavel
+    agora, lead = datetime(2026, 12, 22, 10, 30), {"empresa": "Marina Prata"}
+    fase = lambda trocas, **k: bloco_variavel(lead, agora, trocas, True, produto="programa_atlas",
+                                              site="https://yachtsatlas.online", **k).split("Fase da conversa: ")[1]
+    entrada = fase(2)
+    assert entrada.startswith("entrar no assunto profissional") and "já conhece o Programa Atlas" in entrada
+    assert "mande o site" not in entrada and "ficam para a sua 6ª mensagem em diante" in entrada
+    conversa = fase(3, perguntou_conhece=True)
+    assert "conversa sobre o Programa Atlas" in conversa
+    assert "escreva o endereço do site (https://yachtsatlas.online)" in conversa
+    assert "ficam para a sua 6ª mensagem" in conversa
+    assert "O site já foi enviado" in fase(4, perguntou_conhece=True, site_enviado=True)
+    gestao = fase(5, perguntou_conhece=True)
+    assert "já pode perguntar (quantas embarcações" in gestao and "ficam para" not in gestao
+    assert "cumprimente de volta pelo nome" in fase(4, perguntou_conhece=True, cumprimentou=True)
+    assert "cumprimente de volta" not in fase(1, cumprimentou=True)  # na introdução não muda nada
+    # a 3ª fala que não perguntou se conhece não volta a "entrar no assunto" na 4ª
+    assert fase(3).startswith("assunto profissional, conversa sobre o Programa Atlas")
+    # perguntou do produto já na gestão: responde e segue
+    tarde = fase(6, perguntou_conhece=True, assunto_puxado=True, puxou_agora=True)
+    assert "já pode perguntar" in tarde and "responda o que ela perguntou" in tarde
+    # o James: perguntou do Programa Atlas na 3ª fala; responde, não pergunta se conhece e pode mandar o site
+    james = fase(2, assunto_puxado=True, puxou_agora=True, cita=True)
+    assert "entrar no assunto" not in james and "não pergunte se ela conhece" in james and "escreva o endereço" in james
+    # a recepção pergunta "em que posso ajudar?" logo na 2ª fala: entra no assunto e pergunta se conhece
+    recepcao = fase(1, assunto_puxado=True, puxou_agora=True)
+    assert recepcao.startswith("entrar no assunto profissional") and "escreva o endereço" not in recepcao
+
+
+def test_guardrail_segura_a_pergunta_de_frota_ate_a_hora_certa():
+    # O teste de 21/12/2026: na 3ª fala veio "Quantas embarcações ficam sob a guarda de vocês ... 45 pés?"
+    from app.agente.guarda import pergunta_gestao
+    cedo = ("Boa! Então o assunto é a Marina Prata. Tenho uma ideia de receita nova para a Marina, sem obra. Quantas "
+            "embarcações ficam sob a guarda de vocês, mais ou menos, e têm iates acima de 45 pés?")
+    assert any("cedo demais" in e for e in problemas(cedo, ATLAS, gestao_liberada=False))
+    assert not any("cedo demais" in e for e in problemas(cedo, ATLAS))  # da 6ª fala em diante, pode
+    for frase in ["Hoje vocês guardam quantos barcos?", "Quantos iates ficam com vocês?", "Têm iates acima de 45 pés?",
+                  "E quantas vagas a Marina tem, mais ou menos?"]:
+        assert pergunta_gestao(frase, "programa_atlas"), frase
+    for frase in ["O Programa Atlas é feito para quem cuida de muitos barcos.", "Você já conhece o Programa Atlas?",
+                  "Quantos minutos você teria amanhã para uma conversa?"]:
+        assert not pergunta_gestao(frase, "programa_atlas"), frase
+    assert pergunta_gestao("Quantos inspetores vocês têm hoje?", "axos_relatorios")
+    assert pergunta_gestao("E quantos laudos saem por mês?", "axos_relatorios")
+    assert not pergunta_gestao("Quantos inspetores vocês têm hoje?", "programa_atlas")
+
+
+def test_sinais_da_conversa():
+    from app.agente.guarda import cumprimenta, falas_finais_do_lead, perguntou_se_conhece, site_enviado
+    ia = lambda t: {"autor": "ia", "texto": t}
+    lead = lambda t: {"autor": "lead", "texto": t}
+    hist = [ia("Prazer, Maria! Tudo bem por aí?"), lead("Sou da Marina Prata"), lead("Tudo ótimo")]
+    assert falas_finais_do_lead(hist) == "Sou da Marina Prata Tudo ótimo"
+    assert not perguntou_se_conhece(hist)
+    assert perguntou_se_conhece([ia("Te procurei por uma receita nova sem obra. Você já conhece o Programa Atlas?")])
+    assert perguntou_se_conhece([ia("Já ouviu falar dele?")])
+    assert perguntou_se_conhece([ia("Que bom, Marina Prata! Tenho uma novidade. Vocês já conhecem o Programa Atlas?")])
+    assert perguntou_se_conhece([ia("Você já conhecia o Programa Atlas ou é a primeira vez que ouve falar dele?")])
+    from app.agente.guarda import cita_produto
+    assert cita_produto([lead("quero saber sobre o programa atlas, para que serve?")], "programa_atlas")
+    assert not cita_produto([lead("Sou da Marina Prata")], "programa_atlas")
+    assert not cita_produto([lead("Faço relatório no Word")], "axos_relatorios")
+    assert cita_produto([lead("O que é o Axos Relatórios?")], "axos_relatorios")
+    assert not site_enviado(hist, "https://yachtsatlas.online")
+    assert site_enviado([ia("Dá uma olhada: https://yachtsatlas.online")], "https://yachtsatlas.online")
+    assert site_enviado([ia("O site é yachtsatlas.online")], "https://yachtsatlas.online")
+    assert not site_enviado([ia("Dá uma olhada no site")], None)
+    for frase in ["Boa noite", "Boa noite Marcos", "Oi", "Olá, tudo bem?", "Bom dia!", "Boa tarde, Marcos"]:
+        assert cumprimenta(frase), frase
+    for frase in ["Sou da Marina Prata", "Uns 60 barcos", "Obrigado, quero saber do programa", "Opa, tudo ótimo!",
+                  "E aí, conheço sim"]:
+        assert not cumprimenta(frase), frase
 
 
 def test_percebe_quando_o_contato_puxa_o_assunto():
@@ -148,9 +225,10 @@ def test_percebe_pergunta_de_cordialidade():
 def test_guardrail_barra_cordialidade_so_depois_da_apresentacao():
     final_perdido = ("O Programa Atlas organiza o histórico de cada barco que a Marina guarda. Isso vale mais ver "
                      "rodando do que explicar por mensagem. E aí, como foi o seu dia?")
-    assert any("cordialidade" in e for e in problemas(final_perdido, ATLAS, fase_profissional=True))
+    assert any("cordialidade" in e for e in problemas(final_perdido, ATLAS, respondendo_assunto=True))
     assert problemas("Prazer, James! Tudo bem por aí?", ATLAS) == []  # ainda conhecendo a pessoa
-    assert problemas("Hoje, como vocês guardam o histórico de manutenção?", ATLAS, fase_profissional=True) == []
+    assert problemas("Boa noite, Maria! Tudo bem por aí?", ATLAS) == []  # cumprimento no meio da conversa passa
+    assert problemas("Hoje, como vocês guardam o histórico de manutenção?", ATLAS, respondendo_assunto=True) == []
 
 
 def test_porcentagem_do_roteiro_pode_e_desconto_nao():

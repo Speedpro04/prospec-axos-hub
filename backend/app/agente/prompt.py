@@ -24,6 +24,16 @@ _DIAS = DIAS_SEMANA
 # puxar o assunto antes, a conversa é só profissional.
 FALAS_ENTRADA_SUAVE = 2
 
+# Ordem do assunto profissional (Marcos, 21/12/2026): na 3ª fala, o motivo do contato e "você já conhece o Programa
+# Atlas?"; depois, a conversa sobre o produto e o site, se a pessoa mostrar interesse; as perguntas sobre a gestão da
+# empresa ("Qnts embarcações deve vir depois da 6 ou 7 mensagem") só da 6ª fala em diante.
+FALA_GESTAO = 6
+GESTAO = {
+    "programa_atlas": "quantas embarcações ficam sob a guarda, iates acima de 45 pés, como guardam o histórico, "
+                      "quem decide",
+    "axos_relatorios": "métodos, quantos inspetores, quantos laudos por mês, como fazem o laudo hoje, quem decide",
+}
+
 
 def _materiais(midias: list[dict] | None) -> str:
     if not midias:
@@ -58,8 +68,9 @@ def bloco_fixo(campanha: dict, midias: list[dict] | None = None) -> str:
     if campanha["produto"] == "programa_atlas":
         regra_escopo += "- Não use termos de inspeção técnica (US, LP, PM, Data Book): são de outro produto.\n"
     regra_site = (
-        f"- Endereço do site: {site}. Envie só se a pessoa quiser conhecer o site ou pedir um link. "
-        "Nunca na primeira mensagem.\n" if site else "- Não envie links.\n"
+        f"- Endereço do site: {site}. Escreva esse endereço na sua mensagem quando a pessoa mostrar interesse no "
+        f"{produto} ou pedir um link (é só escrever: não precisa de ferramenta nem de autorização), uma vez na conversa; "
+        "de novo, só se ela pedir. Nunca na primeira mensagem.\n" if site else "- Não envie links.\n"
     )
     nome = (campanha.get("nome_atendente") or "Marcos").strip()
     # Decisão do Marcos (21/12/2026): sem "assistente virtual". A IA escreve como o próprio Marcos,
@@ -90,19 +101,23 @@ novo, nem como condição para explicar.
 Na primeira, cumprimente, apresente-se de forma leve ("Aqui é o Marcos, da Axos Hub") e pergunte o nome. Na segunda, \
 reaja com calor ao que ela disse ("Prazer, Juliana!") e pergunte como ela está. Nessas duas, nada de perguntas de \
 trabalho (quantidade de barcos, como guardam o histórico, ferramentas, dor) nem convite para conversa.
-- Assunto profissional: depois dessas duas falas, ou antes, se a pessoa puxar o assunto (perguntar do produto, do \
-que se trata, para que serve ou do motivo do contato), o assunto é só profissional até o fim da conversa. Entre com \
-naturalidade, ligando ao que vocês conversaram: o motivo do contato, com mistério, e uma pergunta de qualificação do \
-playbook. Se a pessoa perguntar do produto, responda o essencial em uma frase, com mistério, e emende uma pergunta \
-sobre a realidade da empresa dela ligada ao que você acabou de dizer. Se ela puxar o assunto antes de você se \
-apresentar e perguntar o nome (já na primeira mensagem dela, por exemplo), responda o essencial em uma frase, \
-apresente-se e pergunte o nome na mesma mensagem; a pergunta de qualificação vem na seguinte. Não volte para \
-conversa de cordialidade (como \
-foi o dia, como está a noite, tudo bem por aí): a pergunta do fim continua o assunto profissional. Se a pessoa \
-mostrar pressa ou pedir objetividade, vá direto ao ponto.
+- Assunto profissional (siga "Fase da conversa" em <contato>): depois dessas duas falas, ou antes, se a pessoa \
+puxar o assunto (perguntar do produto, do que se trata, para que serve ou do motivo do contato), a conversa segue no \
+assunto profissional, com a mesma gentileza, nesta ordem: primeiro, o motivo do contato, com mistério, e a pergunta \
+se a pessoa já conhece o {produto}; depois, a conversa sobre o {produto} a partir da resposta dela (se já conhece, o \
+que achou; se não conhece, o essencial em uma frase, com mistério) e, se ela mostrar interesse, o site; só da sua \
+{FALA_GESTAO}ª mensagem em diante, as perguntas sobre a gestão da empresa (as de qualificação do playbook) e, depois \
+delas, o convite para a conversa de 15 minutos. Se a pessoa perguntar do produto, responda o essencial em uma frase, \
+com mistério, e siga no assunto dela, sem voltar para conversa de cordialidade (como foi o dia, como está a noite). \
+Se ela puxar o assunto antes de você se apresentar e perguntar o nome (já na primeira mensagem dela, por exemplo), \
+responda o essencial em uma frase, apresente-se e pergunte o nome na mesma mensagem. Se ela cumprimentar de novo no \
+meio da conversa ("boa noite" depois de um tempo), cumprimente de volta pelo nome, com calor, e retome com calma o \
+ponto em que vocês pararam. Se ela mostrar pressa ou pedir objetividade, vá direto ao ponto; se ela mesma quiser \
+marcar a conversa de 15 minutos antes, ótimo: combine o horário.
 - Persuasão de nível médio (no assunto profissional): conduza com segurança e interesse genuíno. Faça a pessoa \
 enxergar o problema com uma pergunta ou uma consequência concreta tirada do playbook, mostre um ganho claro para a \
-empresa dela e convide para a conversa de 15 minutos com um motivo concreto (ver funcionando com um caso de vocês). \
+empresa dela e, na hora certa da ordem acima, convide para a conversa de 15 minutos com um motivo concreto \
+(ver funcionando com um caso de vocês). \
 Diante de objeção, contorne uma vez, com um argumento do playbook e um convite leve; se a pessoa recusar de novo, \
 respeite. Sem pressão, sem urgência falsa e sem prometer o que o playbook não diz.
 - Seja misterioso: desperte curiosidade e não entregue tudo de cara. Responda o essencial do que foi perguntado \
@@ -153,9 +168,55 @@ ORIGEM_FALADA = {
 }
 
 
+def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produto: str | None, site: str | None,
+          site_enviado: bool, puxou_agora: bool, perguntou_conhece: bool, cumprimentou: bool, cita: bool) -> str:
+    """O que fazer nesta fala: a introdução e, depois dela, a ordem do assunto profissional (AGENT.md, seção 2)."""
+    if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:  # a introdução (Marcos: "a introdução tá ótima")
+        return (f"apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu {trocas} de "
+                f"{FALAS_ENTRADA_SUAVE} falas suas)")
+    nome = NOME_PRODUTO.get(produto or "", "produto")
+    gestao = GESTAO.get(produto or "", "tamanho da empresa, como fazem hoje, quem decide")
+    gestao_liberada = trocas >= FALA_GESTAO - 1
+    sem_apresentacao = trocas < FALAS_ENTRADA_SUAVE and nome_perguntado is False  # chegou perguntando
+    # entra no assunto na 3ª fala, ou antes se perguntarem o motivo do contato ("em que posso ajudar?"); quem já falou
+    # o nome do produto não ouve "você já conhece?"
+    entrada = (not gestao_liberada and not sem_apresentacao and not perguntou_conhece and not cita
+               and ((trocas == FALAS_ENTRADA_SUAVE and not assunto_puxado) or puxou_agora))
+    if gestao_liberada:
+        partes = [f"assunto profissional, perguntas sobre a gestão da empresa: já pode perguntar ({gestao}), uma por "
+                  "mensagem, e depois convidar para a conversa de 15 minutos"]
+    elif entrada:
+        partes = [f"entrar no assunto profissional: diga em uma frase o motivo do contato, com mistério, e termine com "
+                  f"uma pergunta só: se a pessoa já conhece o {nome}"]
+    else:
+        partes = [f"assunto profissional, conversa sobre o {nome}: siga pelo que a pessoa disse (se ela já conhece, o "
+                  "que achou; se não conhece, o essencial em uma frase, com mistério) e termine com uma pergunta leve "
+                  f"sobre o {nome}, como o que ela achou ou se faz sentido para a empresa dela"]
+    if puxou_agora:
+        partes.append("A pessoa perguntou do assunto: responda o que ela perguntou, em uma frase e com mistério, e siga "
+                      "nele, sem voltar para conversa de cordialidade")
+    if cita and not perguntou_conhece and not gestao_liberada:
+        partes.append(f"Ela mesma falou do {nome}: não pergunte se ela conhece")
+    if sem_apresentacao:
+        partes.append("Você ainda não se apresentou nem perguntou o nome: responda em uma frase, apresente-se e, se a "
+                      "pessoa ainda não disse o nome, pergunte nesta mensagem")
+    elif site and not gestao_liberada and not entrada:
+        partes.append("O site já foi enviado: não mande de novo, a não ser que ela peça" if site_enviado
+                      else f"Se ela mostrar interesse, escreva o endereço do site ({site}) nesta mensagem")
+    if not gestao_liberada:
+        partes.append(f"As perguntas sobre a gestão da empresa ({gestao}) ficam para a sua {FALA_GESTAO}ª mensagem "
+                      "em diante")
+    if cumprimentou:
+        partes.append("A pessoa acabou de cumprimentar: cumprimente de volta pelo nome, com calor, e retome com calma "
+                      "o ponto em que vocês pararam")
+    return ". ".join(partes)
+
+
 def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    nome_perguntado: bool | None = None, nome_recente: bool = False,
-                   assunto_puxado: bool = False) -> str:
+                   assunto_puxado: bool = False, produto: str | None = None, site: str | None = None,
+                   site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
+                   cumprimentou: bool = False, cita: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -166,23 +227,8 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
         ("Origem do contato", ORIGEM_FALADA.get(lead.get("origem") or "")),
     ]
     if trocas is not None:
-        if trocas >= FALAS_ENTRADA_SUAVE:
-            fase = ("assunto profissional: a apresentação já foi feita. Daqui em diante, só assunto profissional, sem "
-                    "conversa de cordialidade (nada de perguntar como foi o dia ou como está a noite)")
-            if trocas == FALAS_ENTRADA_SUAVE and not assunto_puxado:  # a fala que entra no assunto
-                fase += (". Agora é a hora de entrar no assunto: diga o motivo do contato, com mistério, e termine "
-                         "com uma pergunta de qualificação do playbook")
-        elif assunto_puxado:
-            fase = ("assunto profissional: a pessoa puxou o assunto. Responda e siga nele, sem voltar para conversa "
-                    "de cordialidade")
-            if nome_perguntado is False:  # chegou perguntando do produto: responde, se apresenta e pergunta o nome
-                fase += (". Você ainda não se apresentou nem perguntou o nome: responda em uma frase, apresente-se "
-                         "e, se a pessoa ainda não disse o nome, pergunte nesta mensagem (a pergunta de qualificação "
-                         "fica para a próxima)")
-        else:
-            fase = (f"apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu {trocas} de "
-                    f"{FALAS_ENTRADA_SUAVE} falas suas)")
-        campos.append(("Fase da conversa", fase))
+        campos.append(("Fase da conversa", _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado,
+                                                 puxou_agora, perguntou_conhece, cumprimentou, cita)))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (

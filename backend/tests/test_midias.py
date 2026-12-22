@@ -131,7 +131,7 @@ async def test_ia_envia_o_arquivo_depois_do_texto_e_nao_repete(montar):
 
 
 async def test_sem_arquivos_nao_tem_ferramenta_e_abertura_so_texto(montar):
-    repo, evo, claude, at, camp = montar(resposta(texto("Recebem barcos acima de 45 pés?")))
+    repo, evo, claude, at, camp = montar(resposta(texto("Você já conhece o Programa Atlas?")))
     repo.novo_lead(camp["id"], TESTE, status="abordado")
     await at.receber(recebida("Oi", "E1"))
     await at.aguardar_pendentes()

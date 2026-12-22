@@ -32,7 +32,7 @@ def test_etapas_do_funil():
 
 
 async def test_respondeu_registra_entrada_no_meio_do_funil(montar):
-    repo, evo, claude, at, lead, _ = preparar(montar, resposta(texto("Que bom! Recebem barcos acima de 45 pés?")))
+    repo, evo, claude, at, lead, _ = preparar(montar, resposta(texto("Que bom! Você já conhece o Programa Atlas?")))
     await at.receber(recebida("Oi, quem fala?", "E1"))
     await at.aguardar_pendentes()
     [ev] = tipos(repo, "etapa")

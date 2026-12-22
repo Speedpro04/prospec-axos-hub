@@ -49,7 +49,7 @@ async def test_resposta_com_agendamento_avisa_marcos(montar):
 
 
 async def test_mensagens_seguidas_viram_uma_resposta(montar):
-    repo, evo, claude, at, camp = montar(resposta(texto("Recebem barcos acima de 45 pés?")))
+    repo, evo, claude, at, camp = montar(resposta(texto("Você já conhece o Programa Atlas?")))
     repo.novo_lead(camp["id"], TESTE, status="abordado")
     await at.receber(recebida("Oi", "E1"))
     await at.receber(recebida("quem fala?", "E2"))
@@ -76,6 +76,39 @@ async def test_marcos_pelo_celular_assume_e_ia_para(montar):
     assert await at.receber(recebida("Legal", "E2")) == "modo_humano"
     await at.aguardar_pendentes()
     assert claude.chamadas == [] and evo.enviadas == []
+
+
+async def test_transferencia_que_o_proprio_motivo_nega_nao_para_a_ia(montar):
+    # Simulação de 21/12/2026: pediram o site e o modelo chamou a transferência com "Não aplicável: ... seguir".
+    repo, evo, claude, at, camp = montar(
+        resposta(ferramenta("transferir_para_humano", {"motivo": "Não aplicável: contato pediu o site, interesse "
+                                                                 "positivo. Enviar site e seguir.", "urgencia": "normal"})),
+        resposta(texto("Tem sim: https://yachtsatlas.online. Dá uma olhada no vídeo de 1 minuto e me conta o que achou?")),
+    )
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Parece bom. Tem site?", "E1"))
+    await at.aguardar_pendentes()
+    assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "ia"
+    assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [
+        "Tem sim: https://yachtsatlas.online. Dá uma olhada no vídeo de 1 minuto e me conta o que achou?"]
+    assert not [m for m in evo.enviadas if m["telefone"] == MARCOS]  # nada de aviso de conversa passada
+    assert "Nada foi transferido" in str(claude.chamadas[1]["messages"][-1]["content"])
+
+
+def test_trava_so_segura_a_transferencia_que_se_nega():
+    from app.agente.ferramentas import _TRANSFERENCIA_NEGADA
+    import unicodedata
+    limpo = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+    for motivo in ["Não aplicável", "Não aplicável: contato pediu o site, o que é permitido. Mensagem segue normal.",
+                   "Não aplicável; contato pediu site e está em fluxo normal. (Nota: sem transferência)",
+                   "Não é o caso de transferir; apenas registrando sem ação. Ignorar.",
+                   "Contato pediu site e demonstra interesse; seguir conversa normalmente."]:
+        assert _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
+    for motivo in ["Pediu preço que o playbook não responde", "Contato quer fechar agora",
+                   "A dúvida técnica não se aplica ao playbook; precisa do Marcos",
+                   "Contato disse que não é necessária a reunião, quer o preço agora",
+                   "Reclamação sobre cobrança"]:
+        assert not _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
 
 
 async def test_eco_do_sistema_nao_vira_humano(montar):
@@ -133,7 +166,7 @@ async def test_modo_teste_bloqueia_numero_fora_da_lista(montar):
 
 async def test_worker_aborda_respeita_janela_limite_e_intervalo(montar):
     repo, evo, claude, at, camp = montar(
-        resposta(texto("Oi, Carlos, tudo bem? Vocês recebem barcos acima de 45 pés?")),
+        resposta(texto("Oi, Carlos, tudo bem? Você já conhece o Programa Atlas?")),
     )
     repo.campanhas[camp["id"]]["limite_diario"] = 1
     lead = repo.novo_lead(camp["id"], TESTE, nome="Carlos", status="na_fila")
@@ -283,6 +316,30 @@ async def test_pergunta_do_produto_segue_no_assunto_sem_voltar_para_cordialidade
     assert "Fase da conversa: apresentação e conhecer a pessoa" in claude.chamadas[1]["system"][1]["text"]
     assert "Fase da conversa: assunto profissional" in claude.chamadas[2]["system"][1]["text"]
     assert "conversa de cordialidade" in claude.chamadas[3]["system"][-1]["text"]
+    assert len(claude.chamadas) == 4
+
+
+async def test_cumprimento_no_meio_da_conversa_volta_o_nome_e_retoma_com_calma(montar):
+    # O teste de 21/12/2026: um "Boa noite" no meio da conversa recebeu pergunta de barco, sem nome e sem calor.
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Boa noite! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+        resposta(texto("Prazer, Maria! Tudo bem por aí?")),
+        resposta(texto("Que bom! Te procurei por uma receita nova para a Marina, sem obra. Você já conhece o "
+                       "Programa Atlas?")),
+        resposta(texto("Boa noite, Maria! Tudo bem por aí? Ficou curiosa com o Programa Atlas?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    for i, fala in enumerate(["Boa noite Marcos", "Fala com Maria", "Sou da Marina Prata", "Boa noite"]):
+        await at.receber(recebida(fala, f"E{i}"))
+        await at.aguardar_pendentes()
+
+    entrada = claude.chamadas[2]["system"][1]["text"]
+    assert "Fase da conversa: entrar no assunto profissional" in entrada and "já conhece o Programa Atlas" in entrada
+    contato = claude.chamadas[3]["system"][1]["text"]
+    assert "cumprimente de volta pelo nome" in contato
+    assert "desta vez, não use o nome" not in contato  # quem cumprimenta ouve o próprio nome
+    para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
+    assert para_lead[-1] == "Boa noite, Maria! Tudo bem por aí? Ficou curiosa com o Programa Atlas?"  # sem barreira
     assert len(claude.chamadas) == 4
 
 

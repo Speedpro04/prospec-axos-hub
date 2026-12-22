@@ -104,7 +104,7 @@ async def test_duas_copias_respondem_uma_vez_so(estado):
     from app.repo import RepoMemoria
 
     repo, evo = RepoMemoria(), EvolutionFalsa()
-    claude = ClaudeFalso(resposta(texto("Recebem barcos acima de 45 pés?")))
+    claude = ClaudeFalso(resposta(texto("Você já conhece o Programa Atlas?")))
     camp = repo.nova_campanha(roteiro="Qualificar marinas.")
     repo.novo_lead(camp["id"], TESTE, status="abordado")
     a, b = _copia(repo, estado, claude, evo), _copia(repo, estado, claude, evo)
@@ -115,7 +115,7 @@ async def test_duas_copias_respondem_uma_vez_so(estado):
     await asyncio.gather(a.aguardar_pendentes(), b.aguardar_pendentes())
 
     assert len(claude.chamadas) == 1
-    assert [m["texto"] for m in evo.enviadas] == ["Recebem barcos acima de 45 pés?"]
+    assert [m["texto"] for m in evo.enviadas] == ["Você já conhece o Programa Atlas?"]
     assert await estado.proximo_horario(AGENDA) is None
 
 
@@ -123,7 +123,7 @@ async def test_reiniciar_no_meio_da_espera_nao_perde_a_resposta(estado):
     from app.repo import RepoMemoria
 
     repo, evo = RepoMemoria(), EvolutionFalsa()
-    claude = ClaudeFalso(resposta(texto("Recebem barcos acima de 45 pés?")))
+    claude = ClaudeFalso(resposta(texto("Você já conhece o Programa Atlas?")))
     camp = repo.nova_campanha(roteiro="Qualificar marinas.")
     repo.novo_lead(camp["id"], TESTE, status="abordado")
 
@@ -133,7 +133,7 @@ async def test_reiniciar_no_meio_da_espera_nao_perde_a_resposta(estado):
 
     nova = _copia(repo, estado, claude, evo)
     await nova.aguardar_pendentes()
-    assert [m["texto"] for m in evo.enviadas] == ["Recebem barcos acima de 45 pés?"]
+    assert [m["texto"] for m in evo.enviadas] == ["Você já conhece o Programa Atlas?"]
 
 
 async def test_eco_reconhecido_por_outra_copia(estado):

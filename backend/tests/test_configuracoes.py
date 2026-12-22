@@ -96,7 +96,7 @@ async def test_teto_do_dia_soma_os_dois_numeros(montar):
 
 
 async def test_numero_que_cai_avisa_uma_vez_pelo_outro_e_para_de_enviar(montar):
-    repo, evo, _, at, camp = montar(resposta(texto("Oi, tudo bem? Vocês recebem barcos acima de 45 pés?")))
+    repo, evo, _, at, camp = montar(resposta(texto("Oi, tudo bem? Você já conhece o Programa Atlas?")))
     repo.campanhas[camp["id"]]["instancia_evolution"] = "atlas"
     repo.nova_campanha(nome="Axos", produto="axos_relatorios", instancia_evolution="axos")
     falsa = EvolutionComEstado(evo, {"atlas": "close", "axos": "open"})

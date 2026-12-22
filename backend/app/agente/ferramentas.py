@@ -6,11 +6,24 @@ novo antes de executar, porque o conteúdo vem do modelo.
 
 from __future__ import annotations
 
+import logging
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
 from app.midia_info import ROTULO
 from app.repo import Repo
+
+log = logging.getLogger(__name__)
+
+# O modelo às vezes chama a transferência dizendo no próprio motivo que ela não se aplica ("Não aplicável: contato pediu
+# o site, seguir conversa normalmente"). Isso não é transferência: a conversa segue com a IA. Só o que nega a própria
+# transferência: "a pergunta não se aplica ao playbook" ou "não é necessária a reunião" continuam transferindo.
+_TRANSFERENCIA_NEGADA = re.compile(
+    r"^\W*nao (se )?aplic|\bnenhuma transferencia|\bsem (necessidade de )?transferencia|\bnao transferir\b"
+    r"|\bnao precisa (transferir|de transferencia)|\bnao (e |eh )?(o )?caso de transfer|\bnao (e |eh )?necessari[ao] transf"
+    r"|\bseguir (a )?conversa normalmente|\bapenas registrando\b|\bignorar\W*$")
 
 
 def _obj(propriedades: dict) -> dict:
@@ -55,7 +68,8 @@ FERRAMENTAS: list[dict] = [
         "description": "Passa a conversa para o Marcos e para de responder. Use só para: preço que o playbook não "
                        "responde, negociação, reclamação, assunto jurídico, ofensa, pedido para falar com uma pessoa "
                        "agora, contato pronto para fechar ou dúvida que o playbook não responde. Não use para objeção "
-                       "comum, falta de tempo, adiamento ou contato com perfil bom: nesses casos, continue a conversa.",
+                       "comum, falta de tempo, adiamento, pedido do site ou contato com perfil bom: nesses casos, "
+                       "continue a conversa. Se não for passar a conversa, não chame esta ferramenta.",
         "strict": True,
         "input_schema": _obj({
             "motivo": {"type": "string"},
@@ -163,6 +177,13 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
         ctx.midias_para_enviar.append(midia)
         return (f'O {ROTULO[midia["tipo"]]} "{midia["nome"]}" vai logo depois da sua mensagem. '
                 "Escreva uma frase curta apresentando o arquivo, sem colar link.")
+
+    if nome == "transferir_para_humano":
+        motivo = unicodedata.normalize("NFKD", str(entrada.get("motivo") or "")).encode("ascii", "ignore").decode()
+        if _TRANSFERENCIA_NEGADA.search(motivo.lower()):
+            log.warning("Transferência sem motivo real, ignorada: %s", entrada.get("motivo"))
+            return ("Nada foi transferido: o próprio motivo diz que não é caso de transferência. Siga a conversa com o "
+                    "contato e não chame esta ferramenta sem motivo real.")
 
     ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
 

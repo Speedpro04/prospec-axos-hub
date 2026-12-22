@@ -130,6 +130,63 @@ def assunto_puxado(historico: list[dict], produto: str | None = None) -> bool:
     return any(m.get("autor") == "lead" and puxa_assunto(m.get("texto") or "", produto) for m in historico)
 
 
+def falas_finais_do_lead(historico: list[dict]) -> str:
+    """O que o contato escreveu depois da última fala do Marcos (IA ou ele mesmo): o que está sendo respondido."""
+    finais: list[str] = []
+    for m in reversed(historico):
+        if m.get("autor") != "lead":
+            break
+        finais.append(m.get("texto") or "")
+    return " ".join(reversed(finais))
+
+
+# Ordem do assunto profissional (Marcos, 21/12/2026): primeiro, "você já conhece o Programa Atlas?".
+_PERGUNTA_SE_CONHECE = re.compile(r"\b(conhec\w*|ouv\w* falar|sabe o que (e|seria))\b[^?.!]{0,80}\?")
+# O contato falou o nome do produto: aí não cabe perguntar se ele conhece (o James perguntou "para que serve?").
+_NOME_CITADO = {"programa_atlas": re.compile(r"\batlas\b"), "axos_relatorios": re.compile(r"\baxos\s+relatorios?\b")}
+# Cumprimento de novo no meio da conversa: a IA responde pelo nome, com calor, e retoma com calma. Só cumprimento de
+# verdade: "opa" e "e aí" aparecem no meio de respostas ("Opa, tudo ótimo!").
+_CUMPRIMENTO = re.compile(r"^\W*(oi|ola|bom dia|boa tarde|boa noite)\b")
+# As perguntas sobre o tamanho da empresa, que só saem da 6ª fala em diante ("Qnts embarcações deve vir depois da 6 ou
+# 7 mensagem"). Só a pergunta: falar de barcos ou de laudos numa frase sem "?" passa.
+_GESTAO_CEDO = {
+    "programa_atlas": re.compile(r"\bquant[oa]s\s+(embarcac|barcos?\b|iates?\b|lanchas?\b|veleiros?\b|vagas?\b)"
+                                 r"[^?.!]{0,80}\?|\b(acima|mais) de 45 pes\b[^.!]{0,40}\?"),
+    "axos_relatorios": re.compile(r"\bquant[oa]s\s+(inspetor|laudos?\b|relatorios?\b|tecnicos?\b|inspec)"
+                                  r"[^?.!]{0,80}\?"),
+}
+
+
+def perguntou_se_conhece(historico: list[dict]) -> bool:
+    """Se o Marcos (IA ou ele mesmo) já perguntou se a pessoa conhece o produto."""
+    return any(m.get("autor") in ("ia", "humano") and _PERGUNTA_SE_CONHECE.search(_sem_acento(m.get("texto") or ""))
+               for m in historico)
+
+
+def cita_produto(historico: list[dict], produto: str | None) -> bool:
+    """Se o contato já escreveu o nome do produto nesta conversa."""
+    regra = _NOME_CITADO.get(produto or "")
+    return bool(regra) and any(m.get("autor") == "lead" and regra.search(_sem_acento(m.get("texto") or ""))
+                               for m in historico)
+
+
+def site_enviado(historico: list[dict], site_url: str | None) -> bool:
+    """Se o site da campanha já foi mandado nesta conversa."""
+    dominio = _dominio(site_url)
+    return bool(dominio) and any(m.get("autor") in ("ia", "humano") and dominio in (m.get("texto") or "").lower()
+                                 for m in historico)
+
+
+def cumprimenta(texto: str) -> bool:
+    return bool(_CUMPRIMENTO.search(_sem_acento(texto or "")))
+
+
+def pergunta_gestao(texto: str, produto: str | None) -> bool:
+    """Se o texto pergunta do tamanho da empresa (quantas embarcações, iates acima de 45 pés, quantos inspetores)."""
+    regra = _GESTAO_CEDO.get(produto or "")
+    return bool(regra and regra.search(_sem_acento(texto or "")))
+
+
 # Conversa de cordialidade: depois de apresentar e conhecer a pessoa, o assunto é só profissional (Marcos,
 # 21/12/2026). Só perguntas inconfundíveis: o "..., tudo bem?" de confirmar um horário passa.
 _CORDIALIDADE = re.compile(
@@ -160,16 +217,20 @@ def _dominio(url: str | None) -> str | None:
 
 
 def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
-              fase_profissional: bool = False) -> list[str]:
+              respondendo_assunto: bool = False, gestao_liberada: bool = True) -> list[str]:
     """O que impede o texto de ir ao contato, em frases curtas para a reescrita. Vazia = pode enviar."""
     erros: list[str] = []
     if ja_perguntou_nome and pergunta_nome(texto):
         erros.append("pergunta o nome de novo; o nome já foi perguntado nesta conversa e não se repete: siga com o "
                      "nome que a pessoa disse ou sem nome")
-    if fase_profissional and pergunta_cordialidade(texto):
-        erros.append("puxa conversa de cordialidade (como foi o dia, como está a noite, tudo bem por aí); a "
-                     "apresentação já foi feita e daqui em diante o assunto é só profissional: termine com uma "
-                     "pergunta do assunto, ligada ao que você disse")
+    # só no caso do teste do James: a pessoa perguntou do assunto e a resposta voltou para "como foi o seu dia?"
+    if respondendo_assunto and pergunta_cordialidade(texto):
+        erros.append("termina com conversa de cordialidade (como foi o dia, tudo bem por aí) logo depois de a pessoa "
+                     "perguntar do assunto; siga no assunto dela, com uma pergunta ligada ao que você disse")
+    if not gestao_liberada and pergunta_gestao(texto, campanha.get("produto")):
+        erros.append("pergunta do tamanho da empresa cedo demais (quantas embarcações, iates acima de 45 pés, quantos "
+                     "inspetores): essas perguntas ficam para mais adiante na conversa. Agora, siga o que diz a Fase da "
+                     "conversa, com uma pergunta sobre o que a pessoa acabou de dizer ou sobre o produto")
     if len(texto) > TETO_CARACTERES:
         erros.append(f"está longo demais ({len(texto)} caracteres); use de 1 a 3 frases curtas")
     if _PRECO.search(texto):
