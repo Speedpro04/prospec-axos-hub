@@ -174,12 +174,16 @@ _NOME_CITADO = {"programa_atlas": re.compile(r"\batlas\b"), "axos_relatorios": r
 # verdade: "opa" e "e aí" aparecem no meio de respostas ("Opa, tudo ótimo!").
 _CUMPRIMENTO = re.compile(r"^\W*(oi|ola|bom dia|boa tarde|boa noite)\b")
 # As perguntas sobre o tamanho da empresa, que só saem da 6ª fala em diante ("Qnts embarcações deve vir depois da 6 ou
-# 7 mensagem"). Só a pergunta: falar de barcos ou de laudos numa frase sem "?" passa.
+# 7 mensagem"). Só a pergunta: falar de barcos ou de laudos numa frase sem "?" passa, a não ser que seja a pergunta
+# contada ("eu tinha perguntado quantas embarcações...", "me conta quantos barcos...").
+_PEDE = r"\b(perguntei|perguntado|perguntando|me (conta|conte|diz|diga|fala|fale)|saber|entender)\b[^?.!]{0,40}"
 _GESTAO_CEDO = {
     "programa_atlas": re.compile(r"\bquant[oa]s\s+(embarcac|barcos?\b|iates?\b|lanchas?\b|veleiros?\b|vagas?\b)"
-                                 r"[^?.!]{0,80}\?|\b(acima|mais) de 45 pes\b[^.!]{0,40}\?"),
+                                 r"[^?.!]{0,80}\?|\b(acima|mais) de 45 pes\b[^.!]{0,40}\?"
+                                 r"|" + _PEDE + r"\bquant[oa]s\s+(embarcac|barcos?\b|iates?\b|lanchas?\b|vagas?\b)"),
     "axos_relatorios": re.compile(r"\bquant[oa]s\s+(inspetor|laudos?\b|relatorios?\b|tecnicos?\b|inspec)"
-                                  r"[^?.!]{0,80}\?"),
+                                  r"[^?.!]{0,80}\?"
+                                  r"|" + _PEDE + r"\bquant[oa]s\s+(inspetor|laudos?\b|relatorios?\b|tecnicos?\b)"),
 }
 
 
@@ -205,6 +209,16 @@ def site_enviado(historico: list[dict], site_url: str | None) -> bool:
 
 def cumprimenta(texto: str) -> bool:
     return bool(_CUMPRIMENTO.search(_sem_acento(texto or "")))
+
+
+_SO_CUMPRIMENTO = re.compile(
+    r"\W*((oi+|ola|bom dia|boa tarde|boa noite|marcos|tudo (bem|bom|certo|joia|otimo)|td bem|como (vai|esta)|e ai"
+    r"|voce|vc|com|por ai|voltei)\b\W*)+")
+
+
+def so_cumprimenta(texto: str) -> bool:
+    """Se a pessoa só cumprimentou ("Bom dia", "Oi, Marcos, tudo bem?"), sem trazer assunto nenhum."""
+    return cumprimenta(texto) and bool(_SO_CUMPRIMENTO.fullmatch(_sem_acento(texto or "")))
 
 
 def pergunta_gestao(texto: str, produto: str | None) -> bool:

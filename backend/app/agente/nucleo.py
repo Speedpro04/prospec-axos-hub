@@ -69,6 +69,12 @@ def trocas_com_resposta(historico: list[dict]) -> int:
                if antes.get("autor") in ("ia", "humano") and depois.get("autor") == "lead")
 
 
+def retomada(historico: list[dict]) -> bool:
+    """Se a pessoa voltou, depois da introdução, e só cumprimentou: a resposta não leva pergunta de gestão."""
+    return (trocas_com_resposta(historico) > FALAS_ENTRADA_SUAVE
+            and guarda.so_cumprimenta(guarda.falas_finais_do_lead(historico)))
+
+
 def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
             historico: list[dict] | None = None, nome_perguntado: bool | None = None) -> list[dict]:
     """Bloco fixo (com cache) e bloco variável. Com `historico`, leva a fase da conversa e o uso do nome."""
@@ -89,6 +95,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "cita": guarda.cita_produto(historico, produto),
             "site_enviado": guarda.site_enviado(historico, site),
             "cumprimentou": cumprimentou,
+            "retomada": retomada(historico),
             "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
         }
     return [
@@ -198,7 +205,7 @@ class Agente:
         ja_perguntou_nome = guarda.perguntou_nome(historico) or ctx.historico_cortado
         # a pessoa acabou de perguntar do assunto: a resposta não volta para "como foi o seu dia?"
         respondendo = guarda.puxa_assunto(guarda.falas_finais_do_lead(historico), ctx.campanha.get("produto"))
-        gestao = gestao_liberada(historico, ctx.historico_cortado)
+        gestao = gestao_liberada(historico, ctx.historico_cortado) and not retomada(historico)
         system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome)
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)

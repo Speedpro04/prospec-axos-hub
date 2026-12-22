@@ -153,7 +153,8 @@ def test_guardrail_segura_a_pergunta_de_frota_ate_a_hora_certa():
     assert any("cedo demais" in e for e in problemas(cedo, ATLAS, gestao_liberada=False))
     assert not any("cedo demais" in e for e in problemas(cedo, ATLAS))  # da 6ª fala em diante, pode
     for frase in ["Hoje vocês guardam quantos barcos?", "Quantos iates ficam com vocês?", "Têm iates acima de 45 pés?",
-                  "E quantas vagas a Marina tem, mais ou menos?"]:
+                  "E quantas vagas a Marina tem, mais ou menos?",
+                  "Eu tinha perguntado quantas embarcações ficam sob a guarda da Marina Esperanza, mais ou menos."]:
         assert pergunta_gestao(frase, "programa_atlas"), frase
     for frase in ["O Programa Atlas é feito para quem cuida de muitos barcos.", "Você já conhece o Programa Atlas?",
                   "Quantos minutos você teria amanhã para uma conversa?"]:
@@ -188,6 +189,28 @@ def test_sinais_da_conversa():
     for frase in ["Sou da Marina Prata", "Uns 60 barcos", "Obrigado, quero saber do programa", "Opa, tudo ótimo!",
                   "E aí, conheço sim"]:
         assert not cumprimenta(frase), frase
+
+
+def test_quem_volta_e_so_cumprimenta_nao_ouve_pergunta_de_frota():
+    # O teste de 22/12/2026: "Bom dia" no dia seguinte e a resposta foi "quantas embarcações ficam sob a guarda?"
+    from datetime import datetime
+    from app.agente.guarda import so_cumprimenta
+    from app.agente.nucleo import retomada
+    from app.agente.prompt import bloco_fixo, bloco_variavel
+    for frase in ["Bom dia", "Oi", "Oi, Marcos, tudo bem?", "Boa noite Marcos!", "Olá, bom dia! Como vai você?"]:
+        assert so_cumprimenta(frase), frase
+    for frase in ["Bom dia, temos 40 barcos", "Boa tarde, pode ser amanhã às 10h?", "Tudo bem", "Oi, quanto custa?"]:
+        assert not so_cumprimenta(frase), frase
+    conversa = [{"autor": "lead", "texto": "Boa noite"}]
+    for i in range(5):
+        conversa += [{"autor": "ia", "texto": f"fala {i}"}, {"autor": "lead", "texto": "Quero sim"}]
+    assert not retomada(conversa)
+    assert retomada(conversa[:-1] + [{"autor": "lead", "texto": "Bom dia"}])
+    assert not retomada([conversa[0], conversa[1], {"autor": "lead", "texto": "Boa noite"}])  # ainda na introdução
+    texto = bloco_variavel({}, datetime(2026, 12, 22, 7, 24), 5, True, produto="programa_atlas", cumprimentou=True,
+                           retomada=True)
+    assert "Fase da conversa: retomada" in texto and "já pode perguntar" not in texto
+    assert "siga fielmente" in bloco_fixo(ATLAS | {"objetivo": "marcar"})
 
 
 def test_percebe_quando_o_contato_puxa_o_assunto():

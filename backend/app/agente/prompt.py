@@ -92,6 +92,10 @@ def bloco_fixo(campanha: dict, midias: list[dict] | None = None) -> str:
 robô ou equipe, e não fale de {nome} na terceira pessoa.
 Objetivo da conversa: {campanha["objetivo"]}. Não venda por mensagem: o objetivo é marcar essa conversa.
 
+Regra principal: siga fielmente estas instruções, o playbook e a "Fase da conversa" de <contato>. Responda \
+o que a pessoa disse ou perguntou e, fora isso, faça nesta mensagem só o que a fase pede, na ordem dela: sem pular etapa, \
+sem adiantar assunto e sem escolher outro caminho por conta própria.
+
 Como escrever:
 - De 1 a 3 frases curtas, uma pergunta por vez, em português do Brasil.
 - Tom profissional e próximo, de quem conhece o setor.
@@ -124,7 +128,8 @@ com mistério, e siga no assunto dela, sem voltar para conversa de cordialidade 
 Se ela puxar o assunto antes de você se apresentar e perguntar o nome (já na primeira mensagem dela, por exemplo), \
 responda o essencial em uma frase, apresente-se e pergunte o nome na mesma mensagem. Se ela cumprimentar de novo no \
 meio da conversa ("boa noite" depois de um tempo), cumprimente de volta pelo nome, com calor, e retome com calma o \
-ponto em que vocês pararam. Se ela mostrar pressa ou pedir objetividade, vá direto ao ponto; se ela mesma quiser \
+ponto em que vocês pararam; se ela só cumprimentou, essa mensagem não leva pergunta sobre a gestão da empresa, mesmo \
+depois da {FALA_GESTAO}ª. Se ela mostrar pressa ou pedir objetividade, vá direto ao ponto; se ela mesma quiser \
 marcar a conversa de 15 minutos antes, ótimo: combine o horário.
 - Persuasão de nível médio (no assunto profissional): conduza com segurança e interesse genuíno. Faça a pessoa \
 enxergar o problema com uma pergunta ou uma consequência concreta tirada do playbook, mostre um ganho claro para a \
@@ -182,13 +187,18 @@ ORIGEM_FALADA = {
 
 def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produto: str | None, site: str | None,
           site_enviado: bool, puxou_agora: bool, perguntou_conhece: bool, cumprimentou: bool, cita: bool,
-          o_que_e: bool = False) -> str:
+          o_que_e: bool = False, retomada: bool = False) -> str:
     """O que fazer nesta fala: a introdução e, depois dela, a ordem do assunto profissional (AGENT.md, seção 2)."""
     if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:  # a introdução (Marcos: "a introdução tá ótima")
         return (f"apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu {trocas} de "
                 f"{FALAS_ENTRADA_SUAVE} falas suas)")
     nome = NOME_PRODUTO.get(produto or "", "produto")
     gestao = GESTAO.get(produto or "", "tamanho da empresa, como fazem hoje, quem decide")
+    if retomada:  # Marcos, 22/12/2026: o "Bom dia" do dia seguinte recebeu de cara "quantas embarcações?"
+        return ("retomada: a pessoa voltou e só cumprimentou. Cumprimente de volta pelo nome, com calor, e retome com "
+                f"uma pergunta leve o último ponto da conversa sobre o {nome}. Nesta mensagem, não pergunte nem cite "
+                f"nada da gestão da empresa ({gestao}): se vocês pararam numa dessas perguntas, não a repita nem lembre "
+                "qual era; só cumprimente e pergunte se podem continuar de onde pararam")
     gestao_liberada = trocas >= FALA_GESTAO - 1
     sem_apresentacao = trocas < FALAS_ENTRADA_SUAVE and nome_perguntado is False  # chegou perguntando
     # entra no assunto na 3ª fala, ou antes se perguntarem o motivo do contato ("em que posso ajudar?"); quem já falou
@@ -238,7 +248,8 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    nome_perguntado: bool | None = None, nome_recente: bool = False,
                    assunto_puxado: bool = False, produto: str | None = None, site: str | None = None,
                    site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
-                   cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False) -> str:
+                   cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
+                   retomada: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -251,7 +262,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
     if trocas is not None:
         campos.append(("Fase da conversa", _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado,
                                                  puxou_agora, perguntou_conhece, cumprimentou, cita,
-                                                 o_que_e)))
+                                                 o_que_e, retomada)))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (

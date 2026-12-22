@@ -340,6 +340,25 @@ async def test_pergunta_do_produto_segue_no_assunto_sem_voltar_para_cordialidade
     assert len(claude.chamadas) == 4
 
 
+async def test_bom_dia_do_dia_seguinte_barra_a_pergunta_de_frota(montar):
+    # O teste de 22/12/2026: a conversa do Henrique já tinha cinco falas respondidas, e a frota estava liberada.
+    repo, evo, claude, at, camp = montar(
+        *[resposta(texto(f"Resposta curta número {n}.")) for n in ("um", "dois", "três", "quatro", "cinco")],
+        resposta(texto("Bom dia, Henrique! Quantas embarcações ficam sob a guarda da Marina, mais ou menos?")),
+        resposta(texto("Bom dia, Henrique! Que bom te ver por aqui. Conseguiu ver o vídeo do site?")),
+        resposta(texto("Boa! Quantas embarcações ficam sob a guarda da Marina, mais ou menos?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    for i, fala in enumerate(["Boa noite", "Fala com o Henrique", "Estou bem", "Entendi", "Quero sim", "Bom dia",
+                              "Vi sim, gostei"]):
+        await at.receber(recebida(fala, f"E{i}"))
+        await at.aguardar_pendentes()
+    para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
+    assert para_lead[-2] == "Bom dia, Henrique! Que bom te ver por aqui. Conseguiu ver o vídeo do site?"
+    assert para_lead[-1].startswith("Boa! Quantas embarcações")  # na mensagem seguinte, a frota volta a ser liberada
+    assert "Fase da conversa: retomada" in claude.chamadas[5]["system"][1]["text"]
+
+
 async def test_cumprimento_no_meio_da_conversa_volta_o_nome_e_retoma_com_calma(montar):
     # O teste de 21/12/2026: um "Boa noite" no meio da conversa recebeu pergunta de barco, sem nome e sem calor.
     repo, evo, claude, at, camp = montar(
@@ -357,7 +376,7 @@ async def test_cumprimento_no_meio_da_conversa_volta_o_nome_e_retoma_com_calma(m
     entrada = claude.chamadas[2]["system"][1]["text"]
     assert "Fase da conversa: entrar no assunto profissional" in entrada and "já conhece o Programa Atlas" in entrada
     contato = claude.chamadas[3]["system"][1]["text"]
-    assert "cumprimente de volta pelo nome" in contato
+    assert "Cumprimente de volta pelo nome" in contato
     assert "desta vez, não use o nome" not in contato  # quem cumprimenta ouve o próprio nome
     para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
     assert para_lead[-1] == "Boa noite, Maria! Tudo bem por aí? Ficou curiosa com o Programa Atlas?"  # sem barreira
