@@ -103,11 +103,54 @@ def test_contato_mostra_a_fase_e_nao_mostra_o_nome_do_cadastro():
     from app.agente.prompt import bloco_variavel
     agora = datetime(2026, 12, 22, 10, 30)
     lead = {"nome": "Marcos (teste)", "empresa": "Marina Teste"}
-    texto = bloco_variavel(lead, agora, 2, False)
+    texto = bloco_variavel(lead, agora, 1, False)
     assert "Marcos (teste)" not in texto and "Empresa: Marina Teste" in texto
-    assert "a pessoa respondeu 2 de 3 falas suas" in texto
+    assert "apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu 1 de 2 falas suas)" in texto
     assert "Nome de quem conversa: ainda não perguntado" in texto
-    assert "já pode entrar no assunto profissional" in bloco_variavel(lead, agora, 3, True)
+    assert "assunto profissional: a apresentação já foi feita" in bloco_variavel(lead, agora, 2, True)
+    puxou = bloco_variavel(lead, agora, 0, False, assunto_puxado=True)
+    assert "assunto profissional: a pessoa puxou o assunto" in puxou and "apresente-se" in puxou
+    assert "apresente-se" not in bloco_variavel(lead, agora, 1, True, assunto_puxado=True)  # nome já perguntado
+
+
+def test_percebe_quando_o_contato_puxa_o_assunto():
+    from app.agente.guarda import assunto_puxado, puxa_assunto
+    for frase in ["Obrigado, quero saber sobre o programa atlas, vc pode me falar dele e  para que serve ?",
+                  "Do que se trata?", "O que é isso?", "Qual é o assunto?", "O que vocês vendem?", "Como funciona?",
+                  "Quanto custa?", "Me fala mais sobre isso", "Pode me explicar melhor o que é?", "Tenho interesse",
+                  "Boa noite, em que posso ajudar?", "Pois não?", "Tudo ótimo, pode falar", "Qual o motivo do contato?",
+                  "Esse programa é pra quê?"]:
+        assert puxa_assunto(frase, "programa_atlas"), frase
+    assert puxa_assunto("Vocês fazem relatório de inspeção?", "axos_relatorios")
+    for frase in ["Fala com o James", "Boa noite", "Tudo ótimo, e você?", "Quem é?", "Quem fala?", "É a Juliana",
+                  "Estou no serviço agora", "Obrigado", "Tudo certo por aqui", "Quero saber quem é você",
+                  "Pode falar comigo amanhã", "Sim"]:
+        assert not puxa_assunto(frase, "programa_atlas"), frase
+    ia = {"autor": "ia", "texto": "Do que se trata? Já te conto."}  # fala da IA não conta
+    assert not assunto_puxado([ia, {"autor": "lead", "texto": "Fala com o James"}], "programa_atlas")
+    assert assunto_puxado([ia, {"autor": "lead", "texto": "Do que se trata?"}], "programa_atlas")
+
+
+def test_percebe_pergunta_de_cordialidade():
+    from app.agente.guarda import pergunta_cordialidade
+    for frase in ["E aí, como foi o seu dia?", "Tudo bem por aí?", "Como está sendo a sua noite, tranquila?",
+                  "Oi James, tudo bem?", "E você, tudo certo?", "E você?", "Como vai?", "Como você está?",
+                  "Como foram as festas?", "Seu dia foi bom?", "Como estão as coisas por aí?"]:
+        assert pergunta_cordialidade(frase), frase
+    for frase in ["Como está o dia a dia da equipe com os barcos?",
+                  "Hoje, como vocês guardam o histórico de manutenção de cada barco?",
+                  "Pode ser na quarta às 10h, tudo bem?", "Tudo certo com o horário?", "Como anda a semana de "
+                  "manutenções aí?", "Quantos barcos vocês guardam hoje?", "Como funciona a guarda dos barcos aí?",
+                  "Isso faz sentido pra marina e pra você?", "Como está a operação aí?"]:
+        assert not pergunta_cordialidade(frase), frase
+
+
+def test_guardrail_barra_cordialidade_so_depois_da_apresentacao():
+    final_perdido = ("O Programa Atlas organiza o histórico de cada barco que a Marina guarda. Isso vale mais ver "
+                     "rodando do que explicar por mensagem. E aí, como foi o seu dia?")
+    assert any("cordialidade" in e for e in problemas(final_perdido, ATLAS, fase_profissional=True))
+    assert problemas("Prazer, James! Tudo bem por aí?", ATLAS) == []  # ainda conhecendo a pessoa
+    assert problemas("Hoje, como vocês guardam o histórico de manutenção?", ATLAS, fase_profissional=True) == []
 
 
 def test_porcentagem_do_roteiro_pode_e_desconto_nao():

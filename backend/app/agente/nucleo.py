@@ -21,7 +21,7 @@ from anthropic import AsyncAnthropic
 
 from app.agente import ferramentas, guarda
 from app.agente.custo import custo_usd, uso_de
-from app.agente.prompt import bloco_fixo, bloco_variavel, instrucao_abertura
+from app.agente.prompt import FALAS_ENTRADA_SUAVE, bloco_fixo, bloco_variavel, instrucao_abertura
 
 log = logging.getLogger(__name__)
 
@@ -56,18 +56,28 @@ class Resultado:
 def trocas_com_resposta(historico: list[dict]) -> int:
     """Quantas falas do Marcos (IA ou ele mesmo) o contato já respondeu.
 
-    Entrada suave (Marcos, 21/12/2026): "depois de 3 textos com resposta entra no assunto". Lembrete sem resposta
-    não conta, e várias falas seguidas contam uma vez só.
+    Entrada suave (Marcos, 21/12/2026): a apresentação e o "conhecer a pessoa" ocupam as duas primeiras falas
+    (`FALAS_ENTRADA_SUAVE`); depois, "o assunto deve ser só profissional". Lembrete sem resposta não conta, e várias
+    falas seguidas contam uma vez só.
     """
     return sum(1 for antes, depois in zip(historico, historico[1:])
                if antes.get("autor") in ("ia", "humano") and depois.get("autor") == "lead")
 
 
+def fase_profissional(historico: list[dict], produto: str | None = None) -> bool:
+    """Se a conversa já passou da apresentação: duas falas respondidas ou o contato puxou o assunto."""
+    return (trocas_com_resposta(historico) >= FALAS_ENTRADA_SUAVE
+            or guarda.assunto_puxado(historico, produto))
+
+
 def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
             historico: list[dict] | None = None, nome_perguntado: bool | None = None) -> list[dict]:
     """Bloco fixo (com cache) e bloco variável. Com `historico`, leva a fase da conversa e o uso do nome."""
-    fase = {} if historico is None else {"trocas": trocas_com_resposta(historico),
-                                         "nome_recente": guarda.nome_usado_recentemente(historico)}
+    fase = {} if historico is None else {
+        "trocas": trocas_com_resposta(historico),
+        "nome_recente": guarda.nome_usado_recentemente(historico),
+        "assunto_puxado": guarda.assunto_puxado(historico, campanha.get("produto")),
+    }
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": bloco_variavel(lead, momento, nome_perguntado=nome_perguntado, **fase)},
@@ -134,13 +144,14 @@ class Agente:
 
     async def _conferir(self, system: list[dict], base: list[dict], texto: str, campanha: dict,
                         uso_total: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
-                        acoes: list[dict] | None = None) -> tuple[str | None, str | None]:
+                        acoes: list[dict] | None = None,
+                        fase_profissional: bool = False) -> tuple[str | None, str | None]:
         """Guardrails de saída: uma reescrita se o texto quebrar regra; insistiu, não envia nada.
 
         A reescrita é uma chamada nova: `base` é a conversa só em texto (sem blocos de thinking nem de ferramenta) e o
         aviso com a mensagem barrada vai no system. Devolve (texto, motivo_parada).
         """
-        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome)
+        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome, fase_profissional)
         if not erros:
             return texto, None
         log.warning("Guardrail barrou a mensagem: %s", erros)
@@ -149,7 +160,8 @@ class Agente:
         resposta = await self._chamar([*system, aviso], base, None)
         _somar(uso_total, uso_de(resposta.usage))
         novo = limpar_texto(_texto_final(resposta)) if resposta.stop_reason not in ("refusal", "max_tokens") else ""
-        restantes = guarda.problemas(novo, campanha, primeira, ja_perguntou_nome) if novo else ["sem texto"]
+        restantes = (guarda.problemas(novo, campanha, primeira, ja_perguntou_nome, fase_profissional) if novo
+                     else ["sem texto"])
         if restantes:
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
             return None, "guardrail: " + "; ".join(restantes)[:300]
@@ -159,6 +171,8 @@ class Agente:
         # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
         # histórico cortado (conversa longa): a pergunta do nome pode ter ficado de fora, mas já foi feita
         ja_perguntou_nome = guarda.perguntou_nome(historico) or ctx.historico_cortado
+        # passou da apresentação: pergunta de cordialidade ("como foi o seu dia?") não sai mais
+        profissional = fase_profissional(historico, ctx.campanha.get("produto")) or ctx.historico_cortado
         system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome)
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
@@ -182,7 +196,7 @@ class Agente:
                 if texto:
                     texto, motivo = await self._conferir(system, montar_mensagens(historico), texto, ctx.campanha,
                                                          uso_total, ja_perguntou_nome=ja_perguntou_nome,
-                                                         acoes=ctx.acoes)
+                                                         acoes=ctx.acoes, fase_profissional=profissional)
                     custo = custo_usd(uso_total)
                     if motivo:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,

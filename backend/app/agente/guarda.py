@@ -93,6 +93,65 @@ def nome_usado_recentemente(historico: list[dict]) -> bool:
     return any(_sem_acento(nome) not in _NAO_SAO_NOMES for fala in falas for nome in _VOCATIVO.findall(fala))
 
 
+# Assunto puxado pelo contato: pergunta do produto, do motivo do contato, de como funciona ou do preço. A partir daí
+# a conversa é só profissional, mesmo antes do fim da apresentação (teste de 21/12/2026: o James perguntou do
+# Programa Atlas, a IA respondeu e voltou para "como foi o seu dia?"). Lê o texto sem acento e em minúsculas.
+_PUXA_ASSUNTO = re.compile(
+    r"\bdo que se trata\b|\bse trata de que\b|\bsobre o que\b|"
+    r"\b(qual|que) (e |eh |seria )?(o |a )?(assunto|motivo|proposta|produto|servico|sistema)\b|"
+    r"\bo que (e|eh|seria)\b|"
+    r"\bo que (voce|vc|voces|vcs|o senhor|a senhora) (quer|queria|deseja|desejava|precisa|vende|vendem|faz|fazem|"
+    r"oferece|oferecem|trabalha|trabalham)\b|"
+    r"\b(pra|para) que serve\b|\bserve (pra|para) (que|o que)\b|\bcomo funciona\b|\bquanto custa\b|"
+    r"\b(qual|quanto) (e |eh )?(o )?(preco|valor)\b|"
+    r"\b(me )?(fala|fale|conta|conte|explica|explique)( mais)? (sobre|dele|dela|disso|desse|dessa|o que)\b|"
+    r"\b(pode|poderia|podes) (me )?(falar|explicar|contar|dizer)( mais)? (sobre|dele|dela|disso|o que)\b|"
+    r"\bquero saber (mais|sobre|do|da|dele|dela|disso|o que|como|quanto|para que|pra que)\b|"
+    r"\b(tenho|tive|teria) interesse\b|\bme interess|"
+    # convite para dizer o motivo: "em que posso ajudar?", "pois não?", "pode falar", "o que manda?"
+    r"\b(em que|no que|como) (eu )?(posso|podemos) (te |lhe |o |a )?ajudar\b|\bposso (te |lhe )?ajudar\b|"
+    r"\bpois nao\s*\?|\bo que (manda|mandas)\b|\bmanda (ai|la|ver)\b|\bdiga la\b|"
+    r"\b(pode|podes) (falar|dizer|mandar)( ai| la)?\s*([.!?]|$)")
+_PRODUTO_CITADO = {
+    "programa_atlas": re.compile(r"\batlas\b|\bprograma\b"),
+    "axos_relatorios": re.compile(r"\baxos\b|\brelatorios?\b"),
+}
+
+
+def puxa_assunto(texto: str, produto: str | None = None) -> bool:
+    """Se a mensagem do contato pergunta do produto ou do motivo do contato (ou cita o produto)."""
+    limpo = _sem_acento(texto or "")
+    citado = _PRODUTO_CITADO.get(produto or "")
+    return bool(_PUXA_ASSUNTO.search(limpo) or (citado and citado.search(limpo)))
+
+
+def assunto_puxado(historico: list[dict], produto: str | None = None) -> bool:
+    """Se o contato já puxou o assunto profissional em alguma mensagem desta conversa."""
+    return any(m.get("autor") == "lead" and puxa_assunto(m.get("texto") or "", produto) for m in historico)
+
+
+# Conversa de cordialidade: depois de apresentar e conhecer a pessoa, o assunto é só profissional (Marcos,
+# 21/12/2026). Só perguntas inconfundíveis: o "..., tudo bem?" de confirmar um horário passa.
+_CORDIALIDADE = re.compile(
+    # "como foi o seu dia?", "como está sendo a sua noite, tranquila?"; "o dia a dia da equipe" é trabalho e passa
+    r"\bcomo (foi|foram|esta|estao|ta|anda|andam|vai|vao|tem sido|esta sendo|ta sendo) (o |a |os |as )?"
+    r"(seu |sua |teu |tua |seus |suas )?(dia(?! a dia)|noite|tarde|manha|semana|fim de semana|final de semana|"
+    r"feriado|feriadao|domingo|sabado|ferias|festas|natal|coisas)"
+    r"( (por ai|ai|hoje|ate agora|por la|de voces|de vcs|de voce|de vc))?\s*[,?]|"
+    r"\b(seu|sua|o|a) (dia|noite|tarde|semana) (foi|esta|ta) (sendo )?(bom|boa|tranquil|corrid|puxad|produtiv)\w*\s*\?|"
+    # "tudo bem por aí?", "oi, tudo bem?", "e você, tudo certo?", "e você?"
+    r"\btudo (bem|certo|tranquilo|bom|otimo|joia|beleza|em paz|em ordem) "
+    r"(por ai|ai|com voce|com vc|contigo|por la|na marina|com a familia)\s*\?|"
+    r"\b(oi|ola|opa|e ai)\s*,?\s*([a-z]+\s*,\s*)?tudo (bem|certo|tranquilo|bom|joia|beleza)\s*\?|"
+    r"\be (com )?(voce|vc|por ai)\s*,?\s*(tudo )?(bem|certo|tranquilo|joia|beleza)?\s*\?|"
+    # "como você está?", "como vai?", "como estão hoje?"
+    r"\bcomo (voce |vc |voces |vcs )?(esta|estao|vai|vao|anda|andam|ta)( (voce|vc|voces|vcs|hoje|por ai|ai))?\s*\?")
+
+
+def pergunta_cordialidade(texto: str) -> bool:
+    return bool(_CORDIALIDADE.search(_sem_acento(texto or "")))
+
+
 def _dominio(url: str | None) -> str | None:
     if not url:
         return None
@@ -100,12 +159,17 @@ def _dominio(url: str | None) -> str | None:
     return m.group(1).lower().rstrip(".,;:!?)") if m else None
 
 
-def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_nome: bool = False) -> list[str]:
+def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
+              fase_profissional: bool = False) -> list[str]:
     """O que impede o texto de ir ao contato, em frases curtas para a reescrita. Vazia = pode enviar."""
     erros: list[str] = []
     if ja_perguntou_nome and pergunta_nome(texto):
         erros.append("pergunta o nome de novo; o nome já foi perguntado nesta conversa e não se repete: siga com o "
                      "nome que a pessoa disse ou sem nome")
+    if fase_profissional and pergunta_cordialidade(texto):
+        erros.append("puxa conversa de cordialidade (como foi o dia, como está a noite, tudo bem por aí); a "
+                     "apresentação já foi feita e daqui em diante o assunto é só profissional: termine com uma "
+                     "pergunta do assunto, ligada ao que você disse")
     if len(texto) > TETO_CARACTERES:
         erros.append(f"está longo demais ({len(texto)} caracteres); use de 1 a 3 frases curtas")
     if _PRECO.search(texto):

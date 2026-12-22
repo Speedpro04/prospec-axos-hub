@@ -235,13 +235,13 @@ async def test_prompt_nao_leva_o_nome_do_cadastro_e_conta_a_pergunta_do_nome(mon
     contato = claude.chamadas[0]["system"][1]["text"]
     assert "Marcos (teste)" not in contato
     assert "Nome de quem conversa: ainda não perguntado" in contato
-    assert "Fase da conversa: entrada suave, só cordialidade (a pessoa respondeu 0 de 3" in contato
+    assert "Fase da conversa: apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu 0 de 2" in contato
 
     await at.receber(recebida("É a Juliana", "E2"))
     await at.aguardar_pendentes()
     contato = claude.chamadas[1]["system"][1]["text"]
     assert "Nome de quem conversa: você já perguntou" in contato
-    assert "Fase da conversa: entrada suave, só cordialidade (a pessoa respondeu 1 de 3" in contato
+    assert "Fase da conversa: apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu 1 de 2" in contato
 
 
 async def test_guardrail_impede_perguntar_o_nome_pela_segunda_vez(montar):
@@ -258,6 +258,32 @@ async def test_guardrail_impede_perguntar_o_nome_pela_segunda_vez(montar):
     para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
     assert para_lead[-1] == "Legal! Que bom falar com você por aqui."
     assert "nome de novo" in claude.chamadas[2]["system"][-1]["text"]
+
+
+async def test_pergunta_do_produto_segue_no_assunto_sem_voltar_para_cordialidade(montar):
+    # A conversa do teste de 21/12/2026: o James perguntou do Programa Atlas, a IA respondeu bem e terminou
+    # com "E aí, como foi o seu dia?". Agora o guardrail barra e a mensagem sai reescrita, no assunto.
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Boa noite! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+        resposta(texto("Prazer, James! Tudo bem por aí? Espero que sua noite esteja tranquila.")),
+        resposta(texto("O Programa Atlas organiza o histórico de cada barco que a Marina guarda. Isso vale mais ver "
+                       "rodando do que explicar por mensagem. E aí, como foi o seu dia?")),
+        resposta(texto("O Programa Atlas organiza o histórico de cada barco que a Marina guarda. Isso vale mais ver "
+                       "rodando do que explicar por mensagem. Hoje, como vocês guardam o histórico de manutenção?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    for i, fala in enumerate(["Boa noite", "Fala com o James",
+                              "Obrigado, quero saber sobre o programa atlas, vc pode me falar dele e  para que serve ?"]):
+        await at.receber(recebida(fala, f"E{i}"))
+        await at.aguardar_pendentes()
+
+    para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
+    assert para_lead[1] == "Prazer, James! Tudo bem por aí? Espero que sua noite esteja tranquila."  # ainda conhecendo
+    assert para_lead[-1].endswith("Hoje, como vocês guardam o histórico de manutenção?")
+    assert "Fase da conversa: apresentação e conhecer a pessoa" in claude.chamadas[1]["system"][1]["text"]
+    assert "Fase da conversa: assunto profissional" in claude.chamadas[2]["system"][1]["text"]
+    assert "conversa de cordialidade" in claude.chamadas[3]["system"][-1]["text"]
+    assert len(claude.chamadas) == 4
 
 
 async def test_recomecar_faz_a_ia_esquecer_a_conversa_sem_apagar(montar):

@@ -19,6 +19,11 @@ NOME_PRODUTO = {
 
 _DIAS = DIAS_SEMANA
 
+# Entrada suave (Marcos, 21/12/2026: "depois de apresentar conhecer a pessoa da marina o assunto deve ser só
+# profissional"): a 1ª fala apresenta e pergunta o nome, a 2ª conhece a pessoa. Respondidas as duas, ou se o contato
+# puxar o assunto antes, a conversa é só profissional.
+FALAS_ENTRADA_SUAVE = 2
+
 
 def _materiais(midias: list[dict] | None) -> str:
     if not midias:
@@ -71,7 +76,8 @@ Como escrever:
 - Humanização: atrás do aparelho existe uma pessoa, e ela precisa se sentir valorizada. Escreva como gente no \
 WhatsApp, com calor e naturalidade: reações curtas e sinceras ("Que bom!", "Imagino!", "Boa!"), algum "tá" ou "pra" \
 quando soar natural, nada de formalidade de e-mail nem frases prontas de vendedor. Reaja ao que a pessoa disse antes \
-de perguntar qualquer coisa.
+de perguntar qualquer coisa. Se ela cumprimentar ou perguntar de você, responda curto e gentil ("Tudo ótimo por aqui, \
+obrigado!"), sem inventar o que você está fazendo: isso é educação, em qualquer fase da conversa.
 - Nome (siga "Nome de quem conversa" em <contato>): pergunte o nome da pessoa UMA ÚNICA VEZ, logo na sua primeira \
 mensagem, de forma leve ("Com quem eu falo?"), a não ser que ela já tenha dito. Não chame ninguém por nome de \
 cadastro, de empresa ou de perfil do WhatsApp: só pelo nome que a pessoa disser na conversa. Qualquer nome dito vale, \
@@ -80,17 +86,21 @@ que ela disser, chame-a pelo nome na resposta seguinte ("Prazer, Juliana!") e, d
 cada três mensagens suas: se o nome já apareceu numa das suas duas últimas mensagens, não use agora. Se ela não \
 disser o nome (ou responder com outra pergunta), responda o que ela perguntou e siga sem nome: nunca pergunte de \
 novo, nem como condição para explicar.
-- Entrada suave (siga "Fase da conversa" em <contato>): até a pessoa responder três falas suas, só cordialidade: \
-cumprimente, pergunte o nome (na primeira), pergunte como ela está, reaja ao que ela contar e apresente-se de forma \
-leve ("Aqui é o Marcos, da Axos Hub"), como quem quer conhecer a pessoa. Se ela perguntar de você, responda curto \
-e gentil ("Tudo ótimo por aqui, obrigado!"), sem inventar o que você está fazendo, e volte a atenção para ela. \
-Nessa fase nada de perguntas de trabalho \
-(quantidade de barcos, como guardam o histórico, ferramentas, dor) nem convite para conversa. Depois disso, entre no \
-assunto profissional com naturalidade, ligando ao que vocês já conversaram. Exceções: se a pessoa perguntar do que \
-se trata, responda em uma frase, com mistério (o que muda para a empresa, não o produto), e siga leve; se ela \
-insistir ou puxar o assunto, conte o essencial em uma frase e já entre no assunto; se ela mostrar pressa ou pedir \
-objetividade, vá direto ao ponto.
-- Persuasão de nível médio (depois da entrada suave): conduza com segurança e interesse genuíno. Faça a pessoa \
+- Entrada suave (siga "Fase da conversa" em <contato>): primeiro, apresente-se e conheça a pessoa, em duas falas. \
+Na primeira, cumprimente, apresente-se de forma leve ("Aqui é o Marcos, da Axos Hub") e pergunte o nome. Na segunda, \
+reaja com calor ao que ela disse ("Prazer, Juliana!") e pergunte como ela está. Nessas duas, nada de perguntas de \
+trabalho (quantidade de barcos, como guardam o histórico, ferramentas, dor) nem convite para conversa.
+- Assunto profissional: depois dessas duas falas, ou antes, se a pessoa puxar o assunto (perguntar do produto, do \
+que se trata, para que serve ou do motivo do contato), o assunto é só profissional até o fim da conversa. Entre com \
+naturalidade, ligando ao que vocês conversaram: o motivo do contato, com mistério, e uma pergunta de qualificação do \
+playbook. Se a pessoa perguntar do produto, responda o essencial em uma frase, com mistério, e emende uma pergunta \
+sobre a realidade da empresa dela ligada ao que você acabou de dizer. Se ela puxar o assunto antes de você se \
+apresentar e perguntar o nome (já na primeira mensagem dela, por exemplo), responda o essencial em uma frase, \
+apresente-se e pergunte o nome na mesma mensagem; a pergunta de qualificação vem na seguinte. Não volte para \
+conversa de cordialidade (como \
+foi o dia, como está a noite, tudo bem por aí): a pergunta do fim continua o assunto profissional. Se a pessoa \
+mostrar pressa ou pedir objetividade, vá direto ao ponto.
+- Persuasão de nível médio (no assunto profissional): conduza com segurança e interesse genuíno. Faça a pessoa \
 enxergar o problema com uma pergunta ou uma consequência concreta tirada do playbook, mostre um ganho claro para a \
 empresa dela e convide para a conversa de 15 minutos com um motivo concreto (ver funcionando com um caso de vocês). \
 Diante de objeção, contorne uma vez, com um argumento do playbook e um convite leve; se a pessoa recusar de novo, \
@@ -144,7 +154,8 @@ ORIGEM_FALADA = {
 
 
 def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
-                   nome_perguntado: bool | None = None, nome_recente: bool = False) -> str:
+                   nome_perguntado: bool | None = None, nome_recente: bool = False,
+                   assunto_puxado: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -155,9 +166,23 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
         ("Origem do contato", ORIGEM_FALADA.get(lead.get("origem") or "")),
     ]
     if trocas is not None:
-        campos.append(("Fase da conversa", (
-            f"entrada suave, só cordialidade (a pessoa respondeu {trocas} de 3 falas suas)" if trocas < 3
-            else "já pode entrar no assunto profissional, com naturalidade")))
+        if trocas >= FALAS_ENTRADA_SUAVE:
+            fase = ("assunto profissional: a apresentação já foi feita. Daqui em diante, só assunto profissional, sem "
+                    "conversa de cordialidade (nada de perguntar como foi o dia ou como está a noite)")
+            if trocas == FALAS_ENTRADA_SUAVE and not assunto_puxado:  # a fala que entra no assunto
+                fase += (". Agora é a hora de entrar no assunto: diga o motivo do contato, com mistério, e termine "
+                         "com uma pergunta de qualificação do playbook")
+        elif assunto_puxado:
+            fase = ("assunto profissional: a pessoa puxou o assunto. Responda e siga nele, sem voltar para conversa "
+                    "de cordialidade")
+            if nome_perguntado is False:  # chegou perguntando do produto: responde, se apresenta e pergunta o nome
+                fase += (". Você ainda não se apresentou nem perguntou o nome: responda em uma frase, apresente-se "
+                         "e, se a pessoa ainda não disse o nome, pergunte nesta mensagem (a pergunta de qualificação "
+                         "fica para a próxima)")
+        else:
+            fase = (f"apresentação e conhecer a pessoa, só cordialidade (a pessoa respondeu {trocas} de "
+                    f"{FALAS_ENTRADA_SUAVE} falas suas)")
+        campos.append(("Fase da conversa", fase))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (
