@@ -22,7 +22,8 @@ def _sem_acento(texto: str) -> str:
 _PRECO = re.compile(
     r"r\$|\d[\d.,]*\s*(reais|mil reais|/\s*m[eê]s|por m[eê]s|ao m[eê]s|mensais)|\b(usd|us\$|d[oó]lar)",
     re.IGNORECASE)
-_DESCONTO = re.compile(r"\d+\s*%|\bdesconto\b|\bgr[aá]tis para sempre\b", re.IGNORECASE)
+_DESCONTO = re.compile(r"\bdesconto\b|\bgr[aá]tis para sempre\b", re.IGNORECASE)
+_PORCENTAGEM = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(com|online|net|org|io|app)(\.br)?\b\S*)", re.IGNORECASE)
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
 # LGPD e segurança: a IA nunca pede dado pessoal sensível nem dado de acesso.
@@ -53,6 +54,45 @@ _OUTRO_PRODUTO = {
 }
 
 
+# Pergunta do nome: a IA pergunta uma única vez por conversa (Marcos, 21/12/2026).
+_PERGUNTA_NOME = re.compile(
+    r"com quem (eu )?(tenho o prazer de |estou |t[oô] )?(falo|falar|falando|converso|conversar|conversando)"
+    r"( a[ií]| agora)?(,? por favor)?\s*(\?|$)|"
+    r"com quem (eu )?tenho o prazer\s*\?|"
+    r"qual (é |e )?(o )?seu nome|seu nome,? por favor|posso saber (o )?(seu nome|com quem)|"
+    r"como (eu )?(posso|devo) (te |lhe |o |a )?chamar|"
+    r"como (voc[eê] |o senhor |a senhora )?se chama\s*\?|"
+    r"(me )?(diz|diga|fala|fale|conta|conte|passa|passe) (pra mim |para mim )?(o )?seu nome|"
+    r"quem (fala|est[aá] falando|t[aá] falando)\s*\?|falo com quem\s*\?|\bfalo com (o|a) [\wÀ-ú]+\s*\?",
+    re.IGNORECASE)
+
+
+def pergunta_nome(texto: str) -> bool:
+    return bool(_PERGUNTA_NOME.search(texto or ""))
+
+
+def perguntou_nome(historico: list[dict]) -> bool:
+    """Se o Marcos (IA ou ele mesmo pelo celular) já perguntou o nome nesta conversa."""
+    return any(m.get("autor") in ("ia", "humano") and pergunta_nome(m.get("texto") or "") for m in historico)
+
+
+# Vocativo: "Prazer, Juliana!", "Entendi, Rafael.", "..., Marcos, fim de ano". Palavras comuns no começo da frase
+# ficam de fora. Serve só para a IA não repetir o nome em mensagens seguidas (nunca barra mensagem).
+_VOCATIVO = re.compile(r"(?:^|,\s+)([A-ZÀ-Ý][a-zà-ÿ]{2,})(?=\s*[,.!?])")
+_NAO_SAO_NOMES = {
+    "oi", "ola", "bom", "boa", "prazer", "imagino", "entendo", "entendi", "combinado", "perfeito", "certo", "otimo",
+    "beleza", "claro", "verdade", "legal", "show", "obrigado", "obrigada", "opa", "sim", "nao", "entao", "tudo",
+    "que", "puxa", "nossa", "pois", "olha", "veja", "bem", "exato", "justo", "bacana", "maravilha", "excelente",
+    "otima", "tranquilo", "joia", "valeu", "fechado", "marina", "natal", "atlas", "axos", "hub", "programa",
+}
+
+
+def nome_usado_recentemente(historico: list[dict]) -> bool:
+    """Se uma das duas últimas falas do Marcos (IA ou ele mesmo) chamou a pessoa pelo nome."""
+    falas = [m.get("texto") or "" for m in historico if m.get("autor") in ("ia", "humano")][-2:]
+    return any(_sem_acento(nome) not in _NAO_SAO_NOMES for fala in falas for nome in _VOCATIVO.findall(fala))
+
+
 def _dominio(url: str | None) -> str | None:
     if not url:
         return None
@@ -60,14 +100,19 @@ def _dominio(url: str | None) -> str | None:
     return m.group(1).lower().rstrip(".,;:!?)") if m else None
 
 
-def problemas(texto: str, campanha: dict, primeira: bool = False) -> list[str]:
+def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_nome: bool = False) -> list[str]:
     """O que impede o texto de ir ao contato, em frases curtas para a reescrita. Vazia = pode enviar."""
     erros: list[str] = []
+    if ja_perguntou_nome and pergunta_nome(texto):
+        erros.append("pergunta o nome de novo; o nome já foi perguntado nesta conversa e não se repete: siga com o "
+                     "nome que a pessoa disse ou sem nome")
     if len(texto) > TETO_CARACTERES:
         erros.append(f"está longo demais ({len(texto)} caracteres); use de 1 a 3 frases curtas")
     if _PRECO.search(texto):
         erros.append("cita preço ou valor; não fale valores, diga que é uma mensalidade fixa e que mostra na conversa")
-    if _DESCONTO.search(texto):
+    # porcentagem só se for fato do roteiro ("100% dessa receita fica com a Marina"); fora disso, é condição comercial
+    do_roteiro = {p.replace(" ", "") for p in _PORCENTAGEM.findall(campanha.get("roteiro") or "")}
+    if _DESCONTO.search(texto) or any(p.replace(" ", "") not in do_roteiro for p in _PORCENTAGEM.findall(texto)):
         erros.append("cita desconto ou porcentagem; não prometa condição comercial")
     site = _dominio(campanha.get("site_url"))
     for achado in _LINK.finditer(texto):
@@ -94,8 +139,10 @@ def problemas(texto: str, campanha: dict, primeira: bool = False) -> list[str]:
     return erros
 
 
-def pedido_de_reescrita(erros: list[str]) -> str:
-    return ("[Instrução interna, não é do contato] A mensagem acima não pode ser enviada porque "
-            + "; ".join(erros)
-            + ". Escreva de novo a mensagem para o contato, corrigindo isso e mantendo o mesmo objetivo. "
-              "Responda só com o texto da mensagem.")
+def pedido_de_reescrita(texto: str, erros: list[str], feito: list[str] | None = None) -> str:
+    """Aviso que vai no system da reescrita (instrução interna, nunca na voz do contato)."""
+    ja_feito = f" Nesta resposta você já {', '.join(feito)}: isso está feito." if feito else ""
+    return ("Revisão antes do envio (instrução interna): a mensagem abaixo, que você escreveu para o contato, não "
+            "pode ser enviada porque " + "; ".join(erros) + "." + ja_feito +
+            " Escreva de novo a mensagem para o contato, corrigindo isso e mantendo o mesmo objetivo e o mesmo tom. "
+            "Responda só com o texto da mensagem.\n<mensagem_barrada>\n" + texto + "\n</mensagem_barrada>")

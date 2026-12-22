@@ -92,7 +92,9 @@ class Repo(Protocol):
         self, conversa_id: str, direcao: str, autor: str, texto: str,
         evolution_id: str | None = None, processada: bool = True, midia_id: str | None = None,
     ) -> dict | None: ...
-    async def historico(self, conversa_id: str, limite: int) -> list[dict]: ...
+    async def historico(self, conversa_id: str, limite: int, desde: str | None = None) -> list[dict]:
+        """Últimas `limite` mensagens, da mais antiga para a mais nova; com `desde`, só as criadas depois."""
+        ...
     async def pendentes(self, conversa_id: str) -> list[dict]: ...
     async def marcar_processadas(self, ids: list[str]) -> None: ...
 
@@ -311,8 +313,11 @@ class RepoMemoria:
         self.mensagens.append(m)
         return m
 
-    async def historico(self, conversa_id, limite):
-        ms = [m for m in self.mensagens if m["conversa_id"] == conversa_id]
+    async def historico(self, conversa_id, limite, desde=None):
+        if isinstance(desde, str):
+            desde = datetime.fromisoformat(desde)
+        ms = [m for m in self.mensagens if m["conversa_id"] == conversa_id
+              and (desde is None or m["criado_em"] > desde)]
         return ms[-limite:]
 
     # --- mídias ------------------------------------------------------------

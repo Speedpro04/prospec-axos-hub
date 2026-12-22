@@ -116,6 +116,13 @@ class ProviderProtegido:
             await self._estado.guardar(_chave_id(msg_id), "1", self._janela)
         return msg_id
 
+    async def presenca(self, instancia: str, telefone: str, tipo: str, duracao_ms: int) -> None:
+        """ "Digitando..." ou "gravando áudio...". No modo de teste, só para os números permitidos."""
+        mostrar = getattr(self._real, "presenca", None)
+        if mostrar is None or not self.pode_enviar(telefone):
+            return
+        await mostrar(instancia, telefone, tipo, duracao_ms)
+
     async def marcar_lidas(self, instancia: str, telefone: str, ids: list[str]) -> None:
         """Tracinhos azuis. No modo de teste, só para os números permitidos. Falha não atrapalha a resposta."""
         marcar = getattr(self._real, "marcar_lidas", None)

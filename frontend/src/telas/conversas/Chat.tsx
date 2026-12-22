@@ -22,6 +22,7 @@ export interface Acoes {
   assumir: () => void;
   devolver: () => void;
   pausar: () => void;
+  recomecar: () => void;
   marcarPerdido: () => void;
   registrarOptout: () => void;
   responder: (texto: string) => Promise<boolean>;
@@ -129,7 +130,7 @@ function Mensagens({ detalhe, digitando }: { detalhe: DetalheConversa; digitando
 
 function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: Acoes; ocupado: boolean }) {
   const [aberto, setAberto] = useState(false);
-  const [confirmar, setConfirmar] = useState(false);
+  const [confirmar, setConfirmar] = useState<null | "optout" | "recomecar">(null);
   const caixa = useRef<HTMLDivElement>(null);
   const status = conversa.lead.status;
   const digitos = conversa.lead.telefone.replace(/\D/g, "");
@@ -148,7 +149,7 @@ function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: A
 
   function fechar() {
     setAberto(false);
-    setConfirmar(false);
+    setConfirmar(null);
   }
   const fazer = (fn: () => void) => () => {
     fechar();
@@ -170,14 +171,29 @@ function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: A
       </button>
       {aberto && (
         <div role="menu" className="absolute top-12 right-0 z-30 flex w-64 flex-col gap-1 rounded-axos border border-borda bg-cartao p-1 shadow-lg">
-          {confirmar ? (
+          {confirmar === "optout" ? (
             <div className="flex flex-col gap-2 p-2">
               <p className="m-0 text-sm">Registrar opt-out? O contato não recebe mais mensagens e isso não dá para desfazer.</p>
               <div className="flex gap-2">
                 <Botao variante="principal" className="grow" onClick={fazer(acoes.registrarOptout)}>
                   Registrar
                 </Botao>
-                <Botao className="grow" onClick={() => setConfirmar(false)}>
+                <Botao className="grow" onClick={() => setConfirmar(null)}>
+                  Cancelar
+                </Botao>
+              </div>
+            </div>
+          ) : confirmar === "recomecar" ? (
+            <div className="flex flex-col gap-2 p-2">
+              <p className="m-0 text-sm">
+                Recomeçar com a IA? Ela esquece esta conversa e começa do zero, perguntando o nome. Nada é apagado: as
+                mensagens continuam aqui.
+              </p>
+              <div className="flex gap-2">
+                <Botao variante="principal" className="grow" onClick={fazer(acoes.recomecar)}>
+                  Recomeçar
+                </Botao>
+                <Botao className="grow" onClick={() => setConfirmar(null)}>
                   Cancelar
                 </Botao>
               </div>
@@ -194,8 +210,13 @@ function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: A
                   Marcar como perdido
                 </button>
               )}
+              {status !== "perdido" && status !== "optout" && (
+                <button type="button" role="menuitem" disabled={ocupado} className={classeItem} onClick={() => setConfirmar("recomecar")}>
+                  Recomeçar com a IA
+                </button>
+              )}
               {status !== "optout" && (
-                <button type="button" role="menuitem" disabled={ocupado} className={classeItem} onClick={() => setConfirmar(true)}>
+                <button type="button" role="menuitem" disabled={ocupado} className={classeItem} onClick={() => setConfirmar("optout")}>
                   Registrar opt-out
                 </button>
               )}

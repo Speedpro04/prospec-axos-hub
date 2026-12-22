@@ -83,7 +83,7 @@ Cada produto vira uma **campanha** no sistema, com público, roteiro e objetivo 
 | RF04 | O worker envia a 1ª mensagem respeitando `limite_diario`, `janela_inicio`, `janela_fim`, dias úteis e intervalo aleatório entre `intervalo_min` e `intervalo_max`. |
 | RF05 | A 1ª mensagem é gerada com variação por lead (nome, empresa, cidade), nunca idêntica em massa. |
 | RF06 | O webhook da Evolution recebe mensagens, grava e aciona o agente em até 5 s. |
-| RF07 | Mensagens seguidas do lead (várias em poucos segundos) são agrupadas antes de responder (espera de 8 s). |
+| RF07 | Mensagens seguidas do lead (várias em poucos segundos) são agrupadas antes de responder (espera de 3 s; era 8 s até 21/12/2026). |
 | RF08 | O agente usa as ferramentas descritas em `AGENT.md` e grava cada ação como evento. |
 | RF09 | Opt-out é imediato, confirmado com uma mensagem curta e irreversível pelo agente. |
 | RF10 | Quando o Marcos responde pelo celular (mensagem `fromMe` que não saiu do sistema), a conversa vira `humano` e a IA não responde mais nela. |

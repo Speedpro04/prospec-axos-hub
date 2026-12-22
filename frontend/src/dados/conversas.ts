@@ -264,6 +264,8 @@ export function textoEvento(ev: Evento, onde: "chat" | "ficha"): TextoEvento | n
       return { texto: motivo ? `Transferido para você: ${motivo}` : "Transferido para você" };
     case "devolvida_ia":
       return { texto: "Devolvida à IA" };
+    case "recomecada_ia":
+      return { texto: "Recomeçada com a IA: daqui para baixo ela começa do zero" };
     case "pausada":
       return { texto: "Conversa pausada" };
     case "optout":

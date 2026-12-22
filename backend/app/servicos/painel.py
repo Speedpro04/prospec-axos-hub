@@ -9,6 +9,7 @@ O painel só lê o banco direto (RLS). Tudo o que grava ou envia passa por aqui,
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from app.funil import STATUS
 from app.repo import Repo
@@ -66,6 +67,28 @@ class AcoesPainel:
         await self.repo.registrar_evento(lead["id"], "devolvida_ia", {})
         if await self.repo.pendentes(conversa_id):
             await self.atendimento.agendar(conversa_id)
+
+    async def recomecar(self, conversa_id: str) -> None:
+        """A IA começa a conversa do zero: esquece as mensagens até agora, sem apagar nada.
+
+        Para testes (Marcos, 21/12/2026: "Não apague"). O painel continua mostrando a conversa inteira;
+        a IA só lê o que chegar depois de `reiniciada_em` e volta para a entrada suave e a pergunta do nome.
+        O resumo que a IA escreveu sai do lead (ele leva o nome da pessoa) e fica guardado no evento.
+        """
+        conversa, lead = await self._conversa_e_lead(conversa_id)
+        if lead["status"] in ENCERRADOS or await self.repo.em_optout(lead["telefone"]):
+            raise AcaoNegada("A IA não conversa com quem saiu da prospecção (opt-out ou perdido).")
+        dados = {"modo_anterior": conversa["modo"]}
+        await self.atendimento.cancelar(conversa_id)
+        pendentes = await self.repo.pendentes(conversa_id)
+        if pendentes:
+            await self.repo.marcar_processadas([m["id"] for m in pendentes])
+        await self.repo.atualizar_conversa(conversa_id, modo="ia", respostas_ia=0,
+                                           reiniciada_em=datetime.now(timezone.utc))
+        if lead.get("resumo"):
+            dados["resumo_anterior"] = lead["resumo"]
+            await self.repo.atualizar_lead(lead["id"], resumo=None)
+        await self.repo.registrar_evento(lead["id"], "recomecada_ia", dados)
 
     async def pausar(self, conversa_id: str) -> None:
         conversa, lead = await self._conversa_e_lead(conversa_id)

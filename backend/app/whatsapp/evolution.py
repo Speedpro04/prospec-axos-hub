@@ -26,16 +26,25 @@ class Evolution:
             raise RuntimeError("EVOLUTION_URL e EVOLUTION_API_KEY precisam estar no ambiente.")
         self._http = httpx.AsyncClient(base_url=url_base.rstrip("/"), headers={"apikey": api_key}, timeout=timeout)
 
+    async def _presenca(self, instancia: str, numero: str, tipo: str, duracao_ms: int) -> None:
+        corpo = {"number": numero, "presence": tipo, "delay": max(0, duracao_ms)}
+        r = await self._http.post(f"/chat/sendPresence/{_caminho(instancia)}", json=corpo,
+                                  timeout=20.0 + max(0, duracao_ms) / 1000)
+        r.raise_for_status()
+
     async def presenca(self, instancia: str, telefone: str, tipo: str, duracao_ms: int) -> None:
         """Mostra no celular do contato "digitando..." (composing) ou "gravando áudio..." (recording).
 
-        A Evolution segura a resposta durante `duracao_ms`. Falha aqui não impede o envio.
+        Vai para o número, nunca para o código LID do contato, e logo depois de marcar o número como offline:
+        foi o único jeito que apareceu no celular no teste ao vivo de 21/12/2026 (para o LID e depois de
+        "online" não apareceu). A Evolution segura a resposta durante `duracao_ms` e depois manda "paused".
+        Falha aqui não impede o envio.
         """
-        corpo = {"number": para_evolution(telefone), "presence": tipo, "delay": max(0, duracao_ms)}
+        numero = para_evolution(telefone)
         try:
-            r = await self._http.post(f"/chat/sendPresence/{_caminho(instancia)}", json=corpo,
-                                      timeout=20.0 + max(0, duracao_ms) / 1000)
-            r.raise_for_status()
+            if tipo in ("composing", "recording"):
+                await self._presenca(instancia, numero, "unavailable", 0)
+            await self._presenca(instancia, numero, tipo, duracao_ms)
         except Exception as erro:
             log.warning("Presença %s não apareceu para %s: %s", tipo, telefone, erro)
 
@@ -54,7 +63,7 @@ class Evolution:
         """Arquivo por link (a Evolution baixa). Áudio vai como mensagem de voz; o resto, como mídia."""
         numero = para_evolution(telefone)
         if tipo == "audio":
-            await self.presenca(instancia, telefone, "recording", random.randint(4000, 8000))
+            await self.presenca(instancia, telefone, "recording", random.randint(2000, 5000))
             r = await self._http.post(f"/message/sendWhatsAppAudio/{_caminho(instancia)}",
                                       json={"number": numero, "audio": url, "delay": 1500})
         else:
@@ -140,6 +149,21 @@ def _texto(mensagem: dict) -> str | None:
     return None
 
 
+def _jid_do_numero(chave: dict) -> str | None:
+    """JID com o número do contato. Conversas no endereçamento novo do WhatsApp (LID) trazem em `remoteJid`
+    um código "...@lid" e o número em `remoteJidAlt`; a Evolution 2.3.7 costuma trocar os dois antes do webhook,
+    mas não em todos os casos."""
+    principal = str(chave.get("remoteJid") or "")
+    if principal.endswith("@s.whatsapp.net"):
+        return principal
+    if principal.endswith("@lid"):
+        alternativo = str(chave.get("remoteJidAlt") or chave.get("senderPn") or "")
+        if alternativo.endswith("@s.whatsapp.net"):
+            return alternativo
+        log.warning("Mensagem de contato LID sem o número (%s): ignorada.", principal)
+    return None
+
+
 def interpretar_webhook(payload: dict) -> list[MensagemRecebida]:
     """Converte o webhook `messages.upsert` em mensagens. Ignora grupos, status e eventos sem texto."""
     evento = str(payload.get("event", "")).lower().replace("_", ".")
@@ -150,8 +174,8 @@ def interpretar_webhook(payload: dict) -> list[MensagemRecebida]:
     saida = []
     for item in itens:
         chave = item.get("key") or {}
-        jid = chave.get("remoteJid") or ""
-        if not jid.endswith("@s.whatsapp.net"):  # grupos (@g.us), status, newsletters
+        jid = _jid_do_numero(chave)
+        if not jid:  # grupos (@g.us), status, newsletters ou LID sem o número
             continue
         telefone = normalizar(jid)
         texto = _texto(item.get("message") or {})

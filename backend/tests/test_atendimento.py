@@ -1,11 +1,13 @@
+import pytest
 
 
-def test_tempo_digitando_fica_entre_4_e_15_segundos():
+@pytest.mark.digitando_real
+def test_tempo_digitando_fica_entre_2_e_5_segundos():
     from app.servicos.atendimento import tempo_digitando_ms
-    assert all(tempo_digitando_ms("Oi") == 4000 for _ in range(20))
-    assert all(tempo_digitando_ms("x" * 2000) == 15000 for _ in range(20))
-    medios = [tempo_digitando_ms("x" * 120) for _ in range(50)]
-    assert all(4000 <= t <= 15000 for t in medios) and len(set(medios)) > 1
+    assert all(tempo_digitando_ms("Oi") == 2000 for _ in range(20))
+    assert all(tempo_digitando_ms("x" * 2000) == 5000 for _ in range(20))
+    medios = [tempo_digitando_ms("x" * 70) for _ in range(50)]
+    assert all(2000 <= t <= 5000 for t in medios) and len(set(medios)) > 1
 
 
 async def test_protegido_marca_lidas_so_para_permitidos():

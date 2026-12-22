@@ -5,6 +5,8 @@ Regras do modelo seguidas aqui:
 - sem temperature/top_p/top_k, sem prefill e sem tool_choice forçado (dão 400);
 - thinking adaptativo é o padrão: o parâmetro não é enviado;
 - dentro do loop de ferramentas, `response.content` volta inteiro (com os blocos de thinking);
+- a reescrita do guardrail é uma chamada nova, sem ferramentas e sem os blocos da resposta barrada: o bloco de
+  thinking fica preso às ferramentas da chamada que o gerou, e a API recusa (400) se ele voltar com outra lista;
 - `stop_reason == "refusal"` ou `max_tokens`: não envia nada e passa para humano.
 """
 
@@ -29,6 +31,16 @@ MAX_TOKENS = 4096
 
 _ABERTURA_HISTORICO = "(Conversa iniciada pela Axos. A primeira mensagem abaixo foi enviada por você.)"
 
+# O que a IA já fez nesta resposta, em palavras, para a reescrita do guardrail (que não tem ferramentas)
+_ACAO_FALADA = {
+    "registrar_qualificacao": "registrou o que a pessoa contou",
+    "agendar_call": "registrou a conversa marcada",
+    "transferir_para_humano": "passou a conversa para o Marcos",
+    "registrar_optout": "tirou o número da lista",
+    "marcar_perdido": "marcou o contato como fora do perfil",
+    "enviar_midia": "separou um arquivo, que sai logo depois do texto",
+}
+
 
 @dataclass
 class Resultado:
@@ -41,11 +53,24 @@ class Resultado:
     custo_usd: float = 0.0
 
 
+def trocas_com_resposta(historico: list[dict]) -> int:
+    """Quantas falas do Marcos (IA ou ele mesmo) o contato já respondeu.
+
+    Entrada suave (Marcos, 21/12/2026): "depois de 3 textos com resposta entra no assunto". Lembrete sem resposta
+    não conta, e várias falas seguidas contam uma vez só.
+    """
+    return sum(1 for antes, depois in zip(historico, historico[1:])
+               if antes.get("autor") in ("ia", "humano") and depois.get("autor") == "lead")
+
+
 def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
-            respostas: int | None = None) -> list[dict]:
+            historico: list[dict] | None = None, nome_perguntado: bool | None = None) -> list[dict]:
+    """Bloco fixo (com cache) e bloco variável. Com `historico`, leva a fase da conversa e o uso do nome."""
+    fase = {} if historico is None else {"trocas": trocas_com_resposta(historico),
+                                         "nome_recente": guarda.nome_usado_recentemente(historico)}
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": bloco_variavel(lead, momento, respostas)},
+        {"type": "text", "text": bloco_variavel(lead, momento, nome_perguntado=nome_perguntado, **fase)},
     ]
 
 
@@ -107,22 +132,24 @@ class Agente:
             argumentos["tools"] = lista_ferramentas
         return await self._cliente.messages.create(**argumentos)
 
-    async def _conferir(self, system, mensagens: list[dict], conteudo, texto: str, campanha: dict,
-                        uso_total: dict, primeira: bool = False) -> tuple[str | None, str | None]:
+    async def _conferir(self, system: list[dict], base: list[dict], texto: str, campanha: dict,
+                        uso_total: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
+                        acoes: list[dict] | None = None) -> tuple[str | None, str | None]:
         """Guardrails de saída: uma reescrita se o texto quebrar regra; insistiu, não envia nada.
 
-        `conteudo` é a resposta do modelo que gerou `texto`. Devolve (texto, motivo_parada).
+        A reescrita é uma chamada nova: `base` é a conversa só em texto (sem blocos de thinking nem de ferramenta) e o
+        aviso com a mensagem barrada vai no system. Devolve (texto, motivo_parada).
         """
-        erros = guarda.problemas(texto, campanha, primeira)
+        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome)
         if not erros:
             return texto, None
         log.warning("Guardrail barrou a mensagem: %s", erros)
-        pedido = [*mensagens, {"role": "assistant", "content": conteudo},
-                  {"role": "user", "content": guarda.pedido_de_reescrita(erros)}]
-        resposta = await self._chamar(system, pedido, None)
+        feito = [_ACAO_FALADA.get(a.get("ferramenta"), "usou uma ferramenta") for a in acoes or []]
+        aviso = {"type": "text", "text": guarda.pedido_de_reescrita(texto, erros, list(dict.fromkeys(feito)))}
+        resposta = await self._chamar([*system, aviso], base, None)
         _somar(uso_total, uso_de(resposta.usage))
         novo = limpar_texto(_texto_final(resposta)) if resposta.stop_reason not in ("refusal", "max_tokens") else ""
-        restantes = guarda.problemas(novo, campanha, primeira) if novo else ["sem texto"]
+        restantes = guarda.problemas(novo, campanha, primeira, ja_perguntou_nome) if novo else ["sem texto"]
         if restantes:
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
             return None, "guardrail: " + "; ".join(restantes)[:300]
@@ -130,9 +157,9 @@ class Agente:
 
     async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
         # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
-        # a primeira mensagem e os lembretes contam: também são falas do Marcos na conversa
-        respostas = sum(1 for m in historico if m.get("autor") in ("ia", "humano"))
-        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, respostas)
+        # histórico cortado (conversa longa): a pergunta do nome pode ter ficado de fora, mas já foi feita
+        ja_perguntou_nome = guarda.perguntou_nome(historico) or ctx.historico_cortado
+        system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome)
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
         uso_total: dict = {}
@@ -153,8 +180,9 @@ class Agente:
             if resposta.stop_reason != "tool_use":
                 texto = limpar_texto(_texto_final(resposta))
                 if texto:
-                    texto, motivo = await self._conferir(system, mensagens, resposta.content, texto, ctx.campanha,
-                                                         uso_total)
+                    texto, motivo = await self._conferir(system, montar_mensagens(historico), texto, ctx.campanha,
+                                                         uso_total, ja_perguntou_nome=ja_perguntou_nome,
+                                                         acoes=ctx.acoes)
                     custo = custo_usd(uso_total)
                     if motivo:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
@@ -183,7 +211,9 @@ class Agente:
     async def primeira_mensagem(self, campanha: dict, lead: dict, momento: datetime, tipo: str = "abertura",
                                 historico: list[dict] | None = None) -> Resultado:
         """Gera a abertura ou um follow-up (sem ferramentas)."""
-        system = _system(campanha, lead, momento)
+        anteriores = historico or []
+        ja_perguntou_nome = guarda.perguntou_nome(anteriores)
+        system = _system(campanha, lead, momento, None, anteriores, ja_perguntou_nome)
         mensagens = montar_mensagens(historico or [])
         pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo)}"
         if mensagens and mensagens[-1]["role"] == "user":
@@ -196,8 +226,8 @@ class Agente:
             return Resultado(None, motivo_parada=resposta.stop_reason, uso=uso, custo_usd=custo_usd(uso))
         texto = limpar_texto(_texto_final(resposta))
         if texto:
-            texto, motivo = await self._conferir(system, mensagens, resposta.content, texto, campanha, uso,
-                                                 primeira=tipo == "abertura")
+            texto, motivo = await self._conferir(system, mensagens, texto, campanha, uso,
+                                                 primeira=tipo == "abertura", ja_perguntou_nome=ja_perguntou_nome)
             if motivo:
                 return Resultado(None, motivo_parada=motivo, uso=uso, custo_usd=custo_usd(uso))
         return Resultado(texto or None, uso=uso, custo_usd=custo_usd(uso))

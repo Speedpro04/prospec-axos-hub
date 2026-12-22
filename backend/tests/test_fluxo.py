@@ -1,5 +1,6 @@
 """Fluxo completo com Claude e Evolution falsos: abordagem, resposta, ferramentas, handoff e opt-out."""
 
+import pytest
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -192,9 +193,10 @@ async def test_guardrail_pede_reescrita_e_envia_a_versao_corrigida(montar):
     await at.aguardar_pendentes()
     para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
     assert para_lead == ["É uma mensalidade fixa. Te mostro na conversa de 15 minutos?"]
-    pedido = claude.chamadas[1]["messages"][-1]["content"]
-    assert "Instrução interna" in pedido and "preço" in pedido
+    pedido = claude.chamadas[1]["system"][-1]["text"]
+    assert "Revisão antes do envio" in pedido and "preço" in pedido and "Custa R$ 897 por mês." in pedido
     assert "tools" not in claude.chamadas[1]
+    assert claude.chamadas[1]["messages"] == [{"role": "user", "content": "Quanto custa?"}]
 
 
 async def test_guardrail_barra_de_vez_e_passa_para_o_marcos(montar):
@@ -208,3 +210,116 @@ async def test_guardrail_barra_de_vez_e_passa_para_o_marcos(montar):
     assert [m for m in evo.enviadas if m["telefone"] == TESTE] == []
     assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "humano"
     assert any("guardrail" in m["texto"] for m in evo.enviadas if m["telefone"] == MARCOS)
+
+
+@pytest.mark.digitando_real
+async def test_resposta_mostra_digitando_no_numero_do_lead_antes_do_texto(montar):
+    repo, evo, claude, at, camp = montar(resposta(texto("Que bom! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")))
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    await at.receber(recebida("Oi", "E1"))
+    await at.aguardar_pendentes()
+    assert [p["tipo"] for p in evo.presencas] == ["composing"]
+    assert evo.presencas[0]["telefone"] == TESTE and evo.presencas[0]["ms"] == 5000
+    assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [
+        "Que bom! Aqui é o Marcos, da Axos Hub. Com quem eu falo?"]
+
+
+async def test_prompt_nao_leva_o_nome_do_cadastro_e_conta_a_pergunta_do_nome(montar):
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Boa noite! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+        resposta(texto("Prazer, Juliana! Como está sendo o seu dia?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, nome="Marcos (teste)", status="abordado")
+    await at.receber(recebida("Boa noite", "E1"))
+    await at.aguardar_pendentes()
+    contato = claude.chamadas[0]["system"][1]["text"]
+    assert "Marcos (teste)" not in contato
+    assert "Nome de quem conversa: ainda não perguntado" in contato
+    assert "Fase da conversa: entrada suave, só cordialidade (a pessoa respondeu 0 de 3" in contato
+
+    await at.receber(recebida("É a Juliana", "E2"))
+    await at.aguardar_pendentes()
+    contato = claude.chamadas[1]["system"][1]["text"]
+    assert "Nome de quem conversa: você já perguntou" in contato
+    assert "Fase da conversa: entrada suave, só cordialidade (a pessoa respondeu 1 de 3" in contato
+
+
+async def test_guardrail_impede_perguntar_o_nome_pela_segunda_vez(montar):
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Oi! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+        resposta(texto("Legal! Mas qual é o seu nome?")),
+        resposta(texto("Legal! Que bom falar com você por aqui.")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="abordado")
+    await at.receber(recebida("Oi", "E1"))
+    await at.aguardar_pendentes()
+    await at.receber(recebida("Do que se trata?", "E2"))
+    await at.aguardar_pendentes()
+    para_lead = [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE]
+    assert para_lead[-1] == "Legal! Que bom falar com você por aqui."
+    assert "nome de novo" in claude.chamadas[2]["system"][-1]["text"]
+
+
+async def test_recomecar_faz_a_ia_esquecer_a_conversa_sem_apagar(montar):
+    from app.servicos.painel import AcoesPainel
+
+    repo, evo, claude, at, camp = montar(
+        resposta(texto("Oi! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+        resposta(texto("Boa noite! Aqui é o Marcos, da Axos Hub. Com quem eu falo?")),
+    )
+    lead = repo.novo_lead(camp["id"], TESTE, status="abordado", resumo="Juliana, gerente da Marina.")
+    await at.receber(recebida("Oi", "E1"))
+    await at.aguardar_pendentes()
+    conversa = await repo.obter_ou_criar_conversa(lead["id"])
+    await repo.atualizar_conversa(conversa["id"], modo="humano", respostas_ia=7)
+
+    await AcoesPainel(repo, at).recomecar(conversa["id"])
+    conversa = await repo.obter_ou_criar_conversa(lead["id"])
+    assert conversa["modo"] == "ia" and conversa["respostas_ia"] == 0
+    total_antes = len([m for m in repo.mensagens if m["conversa_id"] == conversa["id"]])
+
+    await at.receber(recebida("Boa noite", "E2"))
+    await at.aguardar_pendentes()
+    enviado = claude.chamadas[1]["messages"]
+    assert [m["content"] for m in enviado] == ["Boa noite"]  # a IA não vê o "Oi" nem a resposta antiga
+    assert "Nome de quem conversa: ainda não perguntado" in claude.chamadas[1]["system"][1]["text"]
+    assert len([m for m in repo.mensagens if m["conversa_id"] == conversa["id"]]) == total_antes + 2  # nada apagado
+    evento = next(e for e in repo.eventos if e["tipo"] == "recomecada_ia")
+    assert evento["dados"] == {"modo_anterior": "humano", "resumo_anterior": "Juliana, gerente da Marina."}
+    assert repo.leads[lead["id"]]["resumo"] is None  # a IA não descobre o nome pelo resumo antigo
+    assert "Juliana" not in claude.chamadas[1]["system"][1]["text"]
+
+
+async def test_conversa_longa_nao_pergunta_o_nome_de_novo(montar):
+    repo, evo, claude, at, camp = montar(resposta(texto("Faz sentido! E como vocês fazem isso hoje?")))
+    at.max_historico = 4
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    conversa = await repo.obter_ou_criar_conversa(lead["id"])
+    for i in range(3):  # a pergunta do nome ficou lá atrás, fora do histórico que a IA lê
+        await repo.inserir_mensagem(conversa["id"], "saida", "ia", f"Fala {i}")
+        await repo.inserir_mensagem(conversa["id"], "entrada", "lead", f"Resposta {i}")
+    await at.receber(recebida("E aí?", "E9"))
+    await at.aguardar_pendentes()
+    assert "Nome de quem conversa: você já perguntou" in claude.chamadas[0]["system"][1]["text"]
+
+
+async def test_reescrita_depois_de_ferramenta_vai_sem_blocos_de_raciocinio(montar):
+    """Regressão (simulação de 21/12/2026): a API recusava a reescrita com o thinking da resposta barrada."""
+    from types import SimpleNamespace
+
+    pensamento = SimpleNamespace(type="thinking", thinking="...", signature="assinatura")
+    repo, evo, claude, at, camp = montar(
+        resposta(pensamento, ferramenta("registrar_qualificacao",
+                                        {"respostas": [], "score": 60, "resumo": "Juliana, 80 barcos."})),
+        resposta(pensamento, texto("Ótimo! Te dou 20% de desconto se fechar hoje.")),
+        resposta(texto("Ótimo! Vale ver isso funcionando com a frota de vocês. Te mostro em 15 minutos?")),
+    )
+    repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Uns 80 barcos", "E1"))
+    await at.aguardar_pendentes()
+    reescrita = claude.chamadas[2]
+    assert "tools" not in reescrita
+    assert all(isinstance(m["content"], str) for m in reescrita["messages"])  # só texto, nada de blocos
+    assert "registrou o que a pessoa contou" in reescrita["system"][-1]["text"]
+    assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [
+        "Ótimo! Vale ver isso funcionando com a frota de vocês. Te mostro em 15 minutos?"]

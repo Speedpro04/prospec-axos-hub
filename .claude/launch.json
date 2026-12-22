@@ -4,8 +4,22 @@
     {
       "name": "painel",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "frontend", "run", "dev"],
+      "runtimeArgs": [
+        "--prefix",
+        "frontend",
+        "run",
+        "dev"
+      ],
       "port": 5177
+    },
+    {
+      "name": "painel-demo",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.VITE_MODO_DEMO='1';require('child_process').spawn('npm',['--prefix','frontend','run','dev','--','--port','5178','--strictPort'],{stdio:'inherit',shell:true,env:process.env}).on('exit',c=>process.exit(c??0))"
+      ],
+      "port": 5178
     }
   ]
 }

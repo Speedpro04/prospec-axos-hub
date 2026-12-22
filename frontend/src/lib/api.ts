@@ -53,6 +53,7 @@ const conversa = (id: string, acao: string) => `/api/conversas/${encodeURICompon
 export const assumirConversa = (id: string) => pedir<Ok>(conversa(id, "assumir"), "POST");
 export const devolverConversa = (id: string) => pedir<Ok>(conversa(id, "devolver"), "POST");
 export const pausarConversa = (id: string) => pedir<Ok>(conversa(id, "pausar"), "POST");
+export const recomecarConversa = (id: string) => pedir<Ok>(conversa(id, "recomecar"), "POST");
 export const responderConversa = (id: string, texto: string) => pedir<Ok>(conversa(id, "mensagens"), "POST", { texto });
 export const alterarLeadApi = (id: string, campos: { status?: string; observacao?: string }) =>
   pedir<Ok>(`/api/leads/${encodeURIComponent(id)}`, "PATCH", campos);

@@ -11,7 +11,7 @@ from supabase import Client, create_client
 from app.repo import CONFIG_PADRAO, GARIMPO_PADRAO, garimpo_padrao
 
 _CAMPOS_DATA = ("abordado_em", "criado_em", "atualizado_em", "ultima_mensagem_em",
-                "ultima_entrada_em", "ultima_saida_em")
+                "ultima_entrada_em", "ultima_saida_em", "reiniciada_em")
 _CAMPOS_DECIMAIS = ("alerta_gasto_reais", "alerta_cotacao", "custo_usd")
 
 
@@ -152,11 +152,11 @@ class RepoSupabase:
             raise
         return _linha(r.data[0])
 
-    async def historico(self, conversa_id, limite):
-        linhas = await self._varios(
-            self._t("mensagens").select("*").eq("conversa_id", conversa_id)
-            .order("criado_em", desc=True).limit(limite)
-        )
+    async def historico(self, conversa_id, limite, desde=None):
+        consulta = self._t("mensagens").select("*").eq("conversa_id", conversa_id)
+        if desde:
+            consulta = consulta.gt("criado_em", desde.isoformat() if isinstance(desde, datetime) else desde)
+        linhas = await self._varios(consulta.order("criado_em", desc=True).limit(limite))
         return list(reversed(linhas))
 
     # --- mídias (tabela public.midias e bucket privado "midias") -----------

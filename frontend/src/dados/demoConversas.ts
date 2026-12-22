@@ -329,6 +329,14 @@ export const acoesDemo = {
     evento(r, "devolvida_ia");
     mudarModo(r, "ia");
   },
+  async recomecar(id: string) {
+    const r = registro(id);
+    if (ENCERRADOS.includes(r.resumo.lead.status)) {
+      throw new Error("A IA não conversa com quem saiu da prospecção (opt-out ou perdido).");
+    }
+    evento(r, "recomecada_ia", { modo_anterior: r.resumo.modo });
+    mudarModo(r, "ia");
+  },
   async pausar(id: string) {
     const r = registro(id);
     if (r.resumo.modo === "pausada") return;

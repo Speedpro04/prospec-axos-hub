@@ -18,6 +18,7 @@ import {
   leadsEmLoteApi,
   numerosApi,
   pausarConversa,
+  recomecarConversa,
   responderConversa,
   rodarGarimpoApi,
   servidorApi,
@@ -109,6 +110,7 @@ export const acoesConversa = {
   assumir: (id: string) => (MODO_DEMO ? acoesDemo.assumir(id) : assumirConversa(id).then(() => undefined)),
   devolver: (id: string) => (MODO_DEMO ? acoesDemo.devolver(id) : devolverConversa(id).then(() => undefined)),
   pausar: (id: string) => (MODO_DEMO ? acoesDemo.pausar(id) : pausarConversa(id).then(() => undefined)),
+  recomecar: (id: string) => (MODO_DEMO ? acoesDemo.recomecar(id) : recomecarConversa(id).then(() => undefined)),
   responder: (id: string, texto: string) =>
     MODO_DEMO ? acoesDemo.responder(id, texto) : responderConversa(id, texto).then(() => undefined),
   alterarLead: (leadId: string, campos: { status?: StatusLead; observacao?: string }) =>

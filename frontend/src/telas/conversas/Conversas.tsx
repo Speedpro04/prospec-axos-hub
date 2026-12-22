@@ -129,6 +129,7 @@ export function Conversas() {
         assumir: () => void executar(() => acoesConversa.assumir(selecionada.id)),
         devolver: () => void executar(() => acoesConversa.devolver(selecionada.id)),
         pausar: () => void executar(() => acoesConversa.pausar(selecionada.id)),
+        recomecar: () => void executar(() => acoesConversa.recomecar(selecionada.id)),
         marcarPerdido: () => void executar(() => acoesConversa.alterarLead(selecionada.lead.id, { status: "perdido" })),
         registrarOptout: () => void executar(() => acoesConversa.alterarLead(selecionada.lead.id, { status: "optout" })),
         responder: (texto) => executar(() => acoesConversa.responder(selecionada.id, texto)),

@@ -40,12 +40,16 @@ class ClaudeFalso:
 class EvolutionFalsa:
     def __init__(self) -> None:
         self.enviadas: list[dict] = []
+        self.presencas: list[dict] = []
         self._ids = itertools.count(1)
 
     async def enviar_texto(self, instancia, telefone, texto, digitando_ms=0):
         msg_id = f"SAIDA{next(self._ids)}"
         self.enviadas.append({"instancia": instancia, "telefone": telefone, "texto": texto, "id": msg_id})
         return msg_id
+
+    async def presenca(self, instancia, telefone, tipo, duracao_ms):
+        self.presencas.append({"instancia": instancia, "telefone": telefone, "tipo": tipo, "ms": duracao_ms})
 
     async def enviar_midia(self, instancia, telefone, tipo, url, nome_arquivo, mime):
         msg_id = f"SAIDA{next(self._ids)}"

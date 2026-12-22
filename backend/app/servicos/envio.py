@@ -175,7 +175,7 @@ class Envio:
             if not self.atendimento.whatsapp.pode_enviar(lead["telefone"]):
                 continue
             tipo = "followup1" if feitos == 0 else "followup2"
-            historico = await self.repo.historico(conversa["id"], 10)
+            historico = await self.repo.historico(conversa["id"], 10, conversa.get("reiniciada_em"))
             resultado = await self.agente.primeira_mensagem(campanha, lead, momento, tipo, historico)
             await self.repo.registrar_uso(conversa["id"], self.atendimento.agente_modelo, resultado.uso,
                                           resultado.custo_usd)

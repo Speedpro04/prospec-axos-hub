@@ -35,12 +35,14 @@ FERRAMENTAS: list[dict] = [
                 "items": _obj({"pergunta": {"type": "string"}, "resposta": {"type": "string"}}),
             },
             "score": {"type": "integer", "description": "Interesse e encaixe no perfil, de 0 a 100."},
-            "resumo": {"type": "string", "description": "Resumo de uma ou duas frases sobre o contato."},
+            "resumo": {"type": "string", "description": "Resumo de uma ou duas frases sobre o contato. Comece "
+                       "pelo nome que a pessoa disse na conversa, se ela disse."},
         }),
     },
     {
         "name": "agendar_call",
-        "description": "Registra que o contato aceitou conversar com o Marcos e o horário combinado. Avisa o Marcos.",
+        "description": "Registra que o contato aceitou a conversa de 15 minutos e confirmou dia e horário. Avisa o "
+                       "Marcos. Use só depois da confirmação do contato, nunca ao propor horários.",
         "strict": True,
         "input_schema": _obj({
             "quando": {"type": "string", "description": "Data e hora combinadas, como o contato disse ou em ISO."},
@@ -50,8 +52,10 @@ FERRAMENTAS: list[dict] = [
     },
     {
         "name": "transferir_para_humano",
-        "description": "Passa a conversa para o Marcos e para de responder. Use para preço fora do playbook, "
-                       "negociação, reclamação, assunto jurídico, ofensa, contato muito interessado ou qualquer dúvida.",
+        "description": "Passa a conversa para o Marcos e para de responder. Use só para: preço que o playbook não "
+                       "responde, negociação, reclamação, assunto jurídico, ofensa, pedido para falar com uma pessoa "
+                       "agora, contato pronto para fechar ou dúvida que o playbook não responde. Não use para objeção "
+                       "comum, falta de tempo, adiamento ou contato com perfil bom: nesses casos, continue a conversa.",
         "strict": True,
         "input_schema": _obj({
             "motivo": {"type": "string"},
@@ -112,6 +116,7 @@ class Contexto:
     midias: list[dict] = field(default_factory=list)            # arquivos da campanha
     midias_enviadas: set[str] = field(default_factory=set)      # ids já enviados nesta conversa
     midias_para_enviar: list[dict] = field(default_factory=list)  # saem depois do texto desta resposta
+    historico_cortado: bool = False  # a conversa passou do limite de histórico: o começo ficou de fora
 
 
 class EntradaInvalida(ValueError):

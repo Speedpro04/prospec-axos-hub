@@ -193,7 +193,7 @@ Checagens automáticas, com ícone e texto (nunca só cor): **em ordem** (verde)
 - Cabeçalho com nome, empresa, cidade e as ações:
   - **Assumir**: a conversa vira `humano` e a IA para;
   - **Devolver à IA**;
-  - menu `⋯` com **Pausar**, **Marcar como perdido**, **Registrar opt-out** e **Ver no WhatsApp**.
+  - menu `⋯` com **Pausar**, **Marcar como perdido**, **Recomeçar com a IA**, **Registrar opt-out** e **Ver no WhatsApp**. **Recomeçar com a IA** (21/12/2026, para testes) pede confirmação: a IA esquece a conversa até ali e começa do zero, perguntando o nome. Nada é apagado: o chat continua inteiro e ganha a linha "Recomeçada com a IA: daqui para baixo ela começa do zero". O resumo que a IA escreveu sai do lead e fica guardado no evento.
 - Balões no estilo WhatsApp, nas cores Axos:
   - lead à esquerda (fundo `surface`, borda `border`);
   - IA à direita (fundo `navy`, com o rótulo pequeno "IA");
@@ -378,7 +378,7 @@ O foco do teclado fica visível com contorno dourado de 2px. Todos os ícones de
 - O painel fala **direto com o Supabase** (supabase-js, publishable key e RLS) para ler e editar.
 - Desde 20/12/2026 o painel **só lê** o banco direto. Tudo o que grava passa pelo **backend FastAPI** (`/api/...`),
   que valida o operador e registra os eventos:
-  - assumir, devolver à IA e pausar a conversa (`POST /api/conversas/{id}/assumir|devolver|pausar`);
+  - assumir, devolver à IA, pausar e recomeçar com a IA (`POST /api/conversas/{id}/assumir|devolver|pausar|recomecar`);
   - status e observação do lead (`PATCH /api/leads/{id}`);
   - enviar mensagem como Marcos (`POST /api/conversas/{id}/mensagens`, com as travas do modo de teste);
   - criar e editar campanha, ligar e desligar (`POST /api/campanhas`, `PATCH /api/campanhas/{id}`);

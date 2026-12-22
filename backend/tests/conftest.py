@@ -10,6 +10,15 @@ TESTE = "+5512999990000"
 MARCOS = "+5512988880000"
 
 
+@pytest.fixture(autouse=True)
+def digitando_rapido(request, monkeypatch):
+    """Nos testes o "digitando..." não espera de verdade (de 2 a 5 s por resposta), a não ser com a marca."""
+    if request.node.get_closest_marker("digitando_real") is None:
+        from app.servicos import atendimento
+        monkeypatch.setattr(atendimento, "DIGITANDO_MIN_MS", 0)
+        monkeypatch.setattr(atendimento, "DIGITANDO_MAX_MS", 0)
+
+
 @pytest.fixture
 def montar():
     """Cria repo, Evolution falsa, Claude falso e o Atendimento já ligados."""

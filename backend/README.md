@@ -34,4 +34,4 @@ Credencial da Anthropic na máquina de desenvolvimento: `ant auth login` (ou `AN
 | `app/whatsapp/` | provider trocável; `ProviderProtegido` aplica a trava do modo de teste |
 | `app/repo*.py` | acesso ao Supabase e versão em memória para testes |
 
-Roda com **um processo só** (`--workers 1`): o agrupamento de 8 s e o worker ficam em memória.
+Roda com **um processo só** (`--workers 1`): o agrupamento de 3 s e o worker ficam em memória.

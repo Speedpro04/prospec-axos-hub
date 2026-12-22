@@ -9,6 +9,7 @@ Rotas:
 - POST /api/conversas/{id}/assumir    a conversa passa para o Marcos (painel)
 - POST /api/conversas/{id}/devolver   a conversa volta para a IA (painel)
 - POST /api/conversas/{id}/pausar     ninguém responde até alguém retomar (painel)
+- POST /api/conversas/{id}/recomecar  a IA começa a conversa do zero, sem apagar nada (painel)
 - POST /api/conversas/{id}/mensagens  o Marcos responde pelo painel (sai pelo WhatsApp)
 - PATCH /api/leads/{id}               status e observação do lead (painel)
 - POST /api/leads/importar            confere e grava a planilha de leads (painel)
@@ -270,6 +271,11 @@ async def assumir(conversa_id: str, request: Request) -> dict:
 @app.post("/api/conversas/{conversa_id}/devolver", dependencies=[Depends(exigir_operador)])
 async def devolver(conversa_id: str, request: Request) -> dict:
     return await _acao(request.app.state.painel.devolver(conversa_id))
+
+
+@app.post("/api/conversas/{conversa_id}/recomecar", dependencies=[Depends(exigir_operador)])
+async def recomecar(conversa_id: str, request: Request) -> dict:
+    return await _acao(request.app.state.painel.recomecar(conversa_id))
 
 
 @app.post("/api/conversas/{conversa_id}/pausar", dependencies=[Depends(exigir_operador)])
