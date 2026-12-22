@@ -193,7 +193,7 @@ Checagens automáticas, com ícone e texto (nunca só cor): **em ordem** (verde)
 - Cabeçalho com nome, empresa, cidade e as ações:
   - **Assumir**: a conversa vira `humano` e a IA para;
   - **Devolver à IA**;
-  - menu `⋯` com **Pausar**, **Marcar como perdido**, **Recomeçar com a IA**, **Registrar opt-out** e **Ver no WhatsApp**. **Recomeçar com a IA** (21/12/2026, para testes) pede confirmação: a IA esquece a conversa até ali e começa do zero, perguntando o nome. Nada é apagado: o chat continua inteiro e ganha a linha "Recomeçada com a IA: daqui para baixo ela começa do zero". O resumo que a IA escreveu sai do lead e fica guardado no evento.
+  - menu `⋯` com **Pausar**, **Marcar como perdido**, **Recomeçar com a IA**, **Registrar opt-out** e **Ver no WhatsApp**. **Recomeçar com a IA** (21/12/2026, para testes) pede confirmação: a IA esquece a conversa até ali e começa do zero, perguntando o nome. Nada é apagado: o chat continua inteiro e ganha a linha "Recomeçada com a IA: daqui para baixo ela começa do zero". O resumo que a IA escreveu sai do lead e fica guardado no evento. Quem estava "Agendado" volta a "Respondeu", e o horário da call fica livre na agenda (22/12/2026).
 - Balões no estilo WhatsApp, nas cores Axos:
   - lead à esquerda (fundo `surface`, borda `border`);
   - IA à direita (fundo `navy`, com o rótulo pequeno "IA");

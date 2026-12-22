@@ -161,6 +161,10 @@ class Repo(Protocol):
     # --- configurações ---------------------------------------------------------
     async def configuracoes(self) -> dict: ...
     async def salvar_configuracoes(self, campos: dict) -> dict: ...
+    async def ensaio_vencido(self, desde: datetime, ate: datetime) -> dict | None:
+        """A abordagem de ensaio mais antiga ainda não feita, entre `desde` e `ate` (`servicos/ensaio.py`)."""
+        ...
+    async def marcar_ensaio(self, ensaio_id: str, **campos) -> None: ...
     async def abordados_hoje_total(self, desde: datetime) -> int: ...
     async def custo_desde(self, desde: datetime) -> float: ...
 
@@ -205,6 +209,7 @@ class RepoMemoria:
         self.eventos: list[dict] = []
         self.optouts: dict[str, dict] = {}
         self.usos: list[dict] = []
+        self.ensaios: list[dict] = []
         self.operadores: set[str] = set()
         self.config: dict = dict(CONFIG_PADRAO)
         self.garimpo: dict[str, dict] = {p: garimpo_padrao(p) for p in GARIMPO_PADRAO}
@@ -422,6 +427,13 @@ class RepoMemoria:
             if e["lead_id"] == lead_id and e["tipo"] == "agendou" and (desde is None or e["criado_em"] >= desde):
                 return e["dados"] if e["dados"].get("quando") else None
         return None
+
+    async def ensaio_vencido(self, desde, ate):
+        return min((dict(e) for e in self.ensaios if not e.get("feito_em") and desde <= e["quando"] <= ate),
+                   key=lambda e: e["quando"], default=None)
+
+    async def marcar_ensaio(self, ensaio_id, **campos):
+        next(e for e in self.ensaios if e["id"] == ensaio_id).update(campos)
 
     async def ultimo_uso_ia(self):
         return max((u["criado_em"] for u in self.usos), default=None)

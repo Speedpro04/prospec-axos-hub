@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.agente import convite
-from app.servicos.atendimento import AGENDA_CONVITE
+from app.servicos.atendimento import AGENDA_CONVITE, AGENDA_RETORNO
 from app.servicos.painel import AcoesPainel
 from app.whatsapp.base import MensagemRecebida
 from tests.conftest import TESTE
@@ -149,3 +149,91 @@ def test_teste_gratis_entra_no_convite_da_fase_de_gestao_uma_vez():
     assert "30 dias" not in fase(produto="axos_relatorios")
     assert teste_citado([{"autor": "ia", "texto": APROVADO}])
     assert not teste_citado([{"autor": "lead", "texto": "Tem 30 dias?"}])
+
+
+# --- retorno de dois dias: "nesse caso dois dias é ideal, pq está quente ainda" -----------------------------------
+DESPEDIDA = "Irei ver sim e depois conversamos novamente. Obrigado Marcos"
+
+
+async def _ficou_de_ver(montar, *depois):
+    r = await _ate_o_site(montar, resposta(texto("Tá bom, Pedro! Qualquer coisa é só chamar.")), *depois)
+    repo, _, _, at, _, _ = r
+    await at.receber(_msg(DESPEDIDA, "E9"))
+    await at.aguardar_pendentes()
+    return r
+
+
+def test_dia_do_retorno_pula_natal_e_fim_de_semana():
+    for hoje, dia in ((21, 23), (22, 28), (28, 30)):  # 24/12 é véspera
+        quando = convite.dia_do_retorno(_em(hoje, 18, 39))
+        assert (quando.day, quando.hour) == (dia, 10) and quando.minute <= 20
+    assert convite.hora_do_retorno(_em(28, 10)) and not convite.hora_do_retorno(_em(28, 18))
+    assert not convite.hora_do_retorno(_em(24, 10))
+
+
+def test_texto_do_retorno():
+    assert convite.texto_retorno("Henrique", _em(23, 10), False, False) == (
+        "Bom dia, Henrique! Conseguiu ver o site? Uma coisa boa: a sua Marina pode começar com 30 dias de teste grátis! "
+        "Eu te mostro como funciona em 15 minutos, com a frota de vocês. Fica melhor segunda às 10h ou terça às 15h?")
+    curto = convite.texto_retorno(None, _em(28, 14), True, True)
+    assert curto.startswith("Boa tarde! Conseguiu ver o vídeo? Eu te mostro") and "30 dias" not in curto
+    assert convite.ja_retornou([{"autor": "ia", "texto": curto}]) and not convite.ja_retornou([{"autor": "ia", "texto": APROVADO}])
+
+
+async def test_retorno_sai_uma_vez_para_quem_ficou_de_ver(montar, monkeypatch):
+    repo, evo, claude, at, lead, conversa = await _ficou_de_ver(
+        montar, resposta(texto("SIM")), resposta(texto("Pedro")), resposta(texto("Combinado, Pedro!")))
+    quando = await at.estado.proximo_horario(AGENDA_RETORNO)
+    assert quando > time.time() + 24 * 3600
+    assert await at.estado.proximo_horario(AGENDA_CONVITE) is None
+
+    monkeypatch.setattr("app.servicos.atendimento.agora", lambda _f: _em(28, 10))
+    await at.estado.agendar(AGENDA_RETORNO, conversa["id"], time.time() - 1)
+    await at.aguardar_pendentes()
+    assert evo.enviadas[-1]["texto"].startswith("Bom dia, Pedro! Conseguiu ver o vídeo?") and len(evo.enviadas) == 3
+    assert any(e["tipo"] == "retorno_site" for e in repo.eventos)
+    assert await at.estado.proximo_horario(AGENDA_RETORNO) is None
+
+    await at.receber(_msg("Ainda não, vou ver hoje", "E10"))  # não entra em outra contagem
+    await at.aguardar_pendentes()
+    assert await at.estado.proximo_horario(AGENDA_RETORNO) is None
+
+
+@pytest.mark.parametrize("dito", ["NAO", "NÃO", "Talvez", ""])
+async def test_sem_retorno_quando_a_pessoa_nao_ficou_de_ver(montar, dito):
+    repo, evo, claude, at, lead, conversa = await _ficou_de_ver(montar, resposta(texto(dito)))
+    assert await at.retornar(conversa["id"], _em(28, 10)) == "nao_ficou_de_ver"
+    assert len(evo.enviadas) == 2
+
+
+async def test_retorno_fora_de_hora_e_cancelado(montar):
+    repo, evo, claude, at, lead, conversa = await _ficou_de_ver(montar)
+    assert await at.retornar(conversa["id"], _em(28, 19)) == "adiado"
+    adiado = datetime.fromtimestamp(await at.estado.proximo_horario(AGENDA_RETORNO), BRASILIA)
+    assert (adiado.day, adiado.hour) == (29, 10)
+    await repo.inserir_mensagem(conversa["id"], "entrada", "lead", "Oi", processada=False)
+    assert await at.retornar(conversa["id"], _em(28, 10)) == "nao_cabe"
+    await at.agendar(conversa["id"])
+    assert await at.estado.proximo_horario(AGENDA_RETORNO) is None
+
+    for acao in ("assumir", "pausar", "recomecar"):
+        repo, evo, claude, at, lead, conversa = await _ficou_de_ver(montar)
+        await getattr(AcoesPainel(repo, at), acao)(conversa["id"])
+        assert await at.estado.proximo_horario(AGENDA_RETORNO) is None
+        assert await at.retornar(conversa["id"], _em(28, 10)) == "nao_cabe"
+        assert len(evo.enviadas) == 2
+
+
+async def test_sem_site_nao_marca_retorno(montar):
+    repo, evo, claude, at, lead, conversa = await _ate_o_site(montar, site="Tá bom, Pedro! Até mais.")
+    assert await at.estado.proximo_horario(AGENDA_RETORNO) is None
+
+
+async def test_recomecar_tira_de_agendado_e_libera_o_horario(montar):
+    repo, evo, claude, at, lead, conversa = await _ate_o_site(montar)
+    await repo.atualizar_lead(lead["id"], status="agendado")
+    await repo.registrar_evento(lead["id"], "agendou", {"inicio": "2026-12-28T15:00", "quando": "segunda"})
+    assert await repo.horarios_ocupados(_em(22, 18)) == [datetime(2026, 12, 28, 15)]
+    await AcoesPainel(repo, at).recomecar(conversa["id"])
+    assert (await repo.lead(lead["id"]))["status"] == "respondeu"
+    assert await repo.horarios_ocupados(_em(22, 18)) == []

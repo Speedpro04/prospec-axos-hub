@@ -187,7 +187,7 @@ function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: A
             <div className="flex flex-col gap-2 p-2">
               <p className="m-0 text-sm">
                 Recomeçar com a IA? Ela esquece esta conversa e começa do zero, perguntando o nome. Nada é apagado: as
-                mensagens continuam aqui.
+                mensagens continuam aqui. Se havia call agendada, ela sai da agenda.
               </p>
               <div className="flex gap-2">
                 <Botao variante="principal" className="grow" onClick={fazer(acoes.recomecar)}>

@@ -9,6 +9,7 @@
    a resposta sai do mesmo jeito, e só uma cópia do backend responde cada conversa.
 5. Se a IA escolheu um arquivo da campanha (enviar_midia), ele sai logo depois do texto.
 6. Mandou o site e a pessoa não escreveu em 10 minutos: sai o convite com o teste grátis, uma vez (`agente/convite.py`).
+7. Respondeu depois do site e ficou de ver ou de falar depois: dois dias depois sai o retorno, uma vez.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import logging
 import random
 import time
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -38,6 +40,7 @@ CONFIRMACAO_OPTOUT = "Tudo certo, não vou mais te enviar mensagens. Obrigado pe
 STATUS_SEM_IA = {"optout", "perdido"}
 AGENDA = "respostas"           # conversas com resposta da IA para sair (membro = id da conversa)
 AGENDA_CONVITE = "convites"     # conversas que receberam o site e esperam o convite (membro = id da conversa)
+AGENDA_RETORNO = "retornos"     # conversas paradas depois do site, à espera do retorno de dois dias
 TRAVA_CONVERSA_SEG = 300.0     # mais do que qualquer resposta leva; vence sozinha se a cópia cair
 
 
@@ -270,10 +273,12 @@ class Atendimento:
         """Desiste da resposta da IA que estava para sair (o Marcos assumiu, pausou ou o lead saiu)."""
         await self.estado.desagendar(AGENDA, conversa_id)
         await self.estado.desagendar(AGENDA_CONVITE, conversa_id)
+        await self.estado.desagendar(AGENDA_RETORNO, conversa_id)
 
     async def agendar(self, conversa_id: str) -> None:
         """A IA responde daqui a `espera_seg`. Mensagem nova do lead empurra o horário (junta as seguidas)."""
         await self.estado.desagendar(AGENDA_CONVITE, conversa_id)  # a pessoa escreveu: a conversa segue sem o convite
+        await self.estado.desagendar(AGENDA_RETORNO, conversa_id)
         await self.estado.agendar(AGENDA, conversa_id, time.time() + self.espera_seg)
         self._acordar.set()
 
@@ -294,7 +299,8 @@ class Atendimento:
 
     async def _passada(self) -> float:
         """Dispara as conversas vencidas e diz quantos segundos esperar até olhar de novo."""
-        for agenda, fazer in ((AGENDA, self._responder_agendada), (AGENDA_CONVITE, self._convidar_agendada)):
+        for agenda, fazer in ((AGENDA, self._responder_agendada), (AGENDA_CONVITE, self._convidar_agendada),
+                              (AGENDA_RETORNO, self._retornar_agendada)):
             for conversa_id in await self.estado.vencidos(agenda, time.time()):
                 if conversa_id in self._rodando:
                     continue
@@ -337,35 +343,49 @@ class Atendimento:
         await self.estado.agendar(AGENDA_CONVITE, ctx.conversa["id"], time.time() + convite.ESPERA_SEG)
 
     async def _convidar_agendada(self, conversa_id: str) -> None:
+        await self._disparar(AGENDA_CONVITE, conversa_id, self.convidar)
+
+    async def _retornar_agendada(self, conversa_id: str) -> None:
+        await self._disparar(AGENDA_RETORNO, conversa_id, self.retornar)
+
+    async def _disparar(self, agenda: str, conversa_id: str, fazer: Callable[[str], Awaitable[str]]) -> None:
         inicio = time.time()
         chave = f"conversa:{conversa_id}"
         dono = await self.estado.travar(chave, TRAVA_CONVERSA_SEG)
         if dono is None:
             return
         try:
-            # sai da agenda antes de enviar: se algo falhar no meio, a pessoa não recebe o convite duas vezes
-            if await self.estado.concluir(AGENDA_CONVITE, conversa_id, inicio):
-                await self.convidar(conversa_id)
+            # sai da agenda antes de enviar: se algo falhar no meio, a pessoa não recebe a mensagem duas vezes
+            if await self.estado.concluir(agenda, conversa_id, inicio):
+                await fazer(conversa_id)
         except Exception:
-            log.exception("Erro ao enviar o convite da conversa %s", conversa_id)
+            log.exception("Erro na agenda %s, conversa %s", agenda, conversa_id)
         finally:
             await self.estado.soltar(chave, dono)
 
     async def _cabe_convite(self, conversa_id: str) -> tuple[dict, dict, dict, list[dict]] | None:
         """(conversa, lead, campanha, histórico) se a última palavra ainda é a mensagem com o site; senão, None."""
+        aberta = await self._conversa_aberta(conversa_id)
+        if aberta is None:
+            return None
+        _, _, campanha, historico = aberta
+        for m in reversed(historico):
+            if m["autor"] != "ia":
+                return None
+            if guarda.site_enviado([m], campanha.get("site_url")):
+                return aberta
+        return None
+
+    async def _conversa_aberta(self, conversa_id: str) -> tuple[dict, dict, dict, list[dict]] | None:
+        """(conversa, lead, campanha, histórico) se a IA ainda pode puxar a conversa; senão, None."""
         conversa = await self.repo.conversa(conversa_id)
         lead = await self.repo.lead(conversa["lead_id"])
         campanha = await self.repo.campanha(lead["campanha_id"])
         if (conversa["modo"] != "ia" or lead["status"] in STATUS_SEM_IA | {"agendado"}
                 or await self.repo.em_optout(lead["telefone"]) or not self.whatsapp.pode_enviar(lead["telefone"])):
             return None
-        historico = await self.repo.historico(conversa_id, self.max_historico, conversa.get("reiniciada_em"))
-        for m in reversed(historico):
-            if m["autor"] != "ia":
-                return None
-            if guarda.site_enviado([m], campanha.get("site_url")):
-                return conversa, lead, campanha, historico
-        return None
+        return conversa, lead, campanha, await self.repo.historico(conversa_id, self.max_historico,
+                                                                   conversa.get("reiniciada_em"))
 
     async def convidar(self, conversa_id: str, momento: datetime | None = None) -> str:
         """Manda o convite para os 15 minutos com o teste grátis. Devolve o que fez (para testes)."""
@@ -390,6 +410,55 @@ class Atendimento:
         if not await self.enviar(campanha, lead, conversa, texto):
             return "nao_enviado"
         await self.repo.registrar_evento(lead["id"], "convite_site", {})
+        return "enviado"
+
+    # --- retorno de dois dias ----------------------------------------------
+    async def _agendar_retorno(self, campanha: dict, lead: dict, ctx: Contexto, historico: list[dict]) -> None:
+        """A pessoa respondeu depois do site: marca o retorno. Cada resposta nova empurra a data."""
+        if (campanha.get("produto") not in convite.PRODUTOS or ctx.humano or ctx.encerrado or ctx.historico_cortado
+                or lead["status"] == "agendado" or any(a.get("ferramenta") == "agendar_call" for a in ctx.acoes)
+                or not guarda.site_enviado(historico, campanha.get("site_url")) or convite.ja_retornou(historico)):
+            return
+        await self.estado.agendar(AGENDA_RETORNO, ctx.conversa["id"],
+                                  convite.dia_do_retorno(agora(self.fuso)).timestamp())
+
+    async def _cabe_retorno(self, conversa_id: str) -> tuple[dict, dict, dict, list[dict]] | None:
+        aberta = await self._conversa_aberta(conversa_id)
+        if aberta is None:
+            return None
+        _, _, campanha, historico = aberta
+        if (not historico or historico[-1]["autor"] != "ia" or convite.ja_retornou(historico)
+                or not guarda.site_enviado(historico, campanha.get("site_url"))):
+            return None
+        return aberta
+
+    async def retornar(self, conversa_id: str, momento: datetime | None = None) -> str:
+        """Retoma com quem ficou de ver o site ou de falar depois. Devolve o que fez (para testes)."""
+        momento = momento or agora(self.fuso)
+        cabe = await self._cabe_retorno(conversa_id)
+        if cabe is None:
+            return "nao_cabe"
+        if not convite.hora_do_retorno(momento):  # o servidor ficou fora do ar na hora marcada
+            dias = 0 if momento.hour < convite.RETORNO_HORA else 1
+            await self.estado.agendar(AGENDA_RETORNO, conversa_id, convite.dia_do_retorno(momento, dias).timestamp())
+            return "adiado"
+        _, lead, campanha, historico = cabe
+        ficou, uso, custo = await self.agente.ficou_de_ver(historico)
+        await self.repo.registrar_uso(conversa_id, self.agente_modelo, uso, custo)
+        if not ficou:
+            return "nao_ficou_de_ver"
+        nome, uso, custo = await self.agente.nome_dito(historico)
+        await self.repo.registrar_uso(conversa_id, self.agente_modelo, uso, custo)
+        do_site = next(m for m in reversed(historico) if guarda.site_enviado([m], campanha.get("site_url")))
+        texto = convite.texto_retorno(nome, momento, "vídeo" in do_site["texto"].lower(), guarda.teste_citado(historico),
+                                      await self.repo.horarios_ocupados(momento))
+        cabe = await self._cabe_retorno(conversa_id)  # a pessoa pode ter escrito enquanto a mensagem era montada
+        if cabe is None:
+            return "nao_cabe"
+        conversa, lead, campanha, _ = cabe
+        if not await self.enviar(campanha, lead, conversa, texto):
+            return "nao_enviado"
+        await self.repo.registrar_evento(lead["id"], "retorno_site", {})
         return "enviado"
 
     async def aguardar_pendentes(self) -> None:
@@ -479,6 +548,7 @@ class Atendimento:
                     return  # o texto não saiu: o arquivo também não vai
                 await self.repo.atualizar_conversa(conversa_id, respostas_ia=conversa["respostas_ia"] + 1)
                 await self._agendar_convite(campanha, lead, ctx, historico, resultado.texto)
+                await self._agendar_retorno(campanha, lead, ctx, historico)
             for midia in ctx.midias_para_enviar:
                 await asyncio.sleep(random.uniform(1.0, 2.5))
                 await self.enviar_midia(campanha, lead, conversa, midia)

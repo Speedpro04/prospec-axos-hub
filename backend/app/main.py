@@ -65,6 +65,7 @@ from app.servicos import numeros as servico_numeros
 from app.servicos import leads as servico_leads
 from app.servicos import midias as servico_midias
 from app.servicos.simulacao import simular as simular_conversa
+from app.servicos.ensaio import Ensaio
 from app.servicos.envio import Envio
 from app.servicos.painel import AcaoNegada, AcoesPainel, FalhaEnvio, NaoEncontrado
 from app.verificacoes import Ambiente, verificar
@@ -136,6 +137,8 @@ async def ciclo(app: FastAPI):
     app.state.garimpeiro = _criar_garimpeiro(cfg, repo, cliente_ia, atendimento.whatsapp)
     app.state.garimpeiro.lider = lider
     tarefas = [asyncio.create_task(lider.rodar_sempre()), asyncio.create_task(atendimento.rodar_sempre())]
+    if cfg.modo_teste:
+        tarefas.append(asyncio.create_task(Ensaio(app.state.envio, app.state.painel, cfg.modo_teste).rodar_sempre()))
     if cfg.worker_ativo:
         tarefas.append(asyncio.create_task(app.state.envio.rodar_sempre()))
     tarefas.append(asyncio.create_task(app.state.garimpeiro.rodar_sempre()))

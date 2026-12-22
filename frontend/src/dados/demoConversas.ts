@@ -334,6 +334,7 @@ export const acoesDemo = {
     if (ENCERRADOS.includes(r.resumo.lead.status)) {
       throw new Error("A IA não conversa com quem saiu da prospecção (opt-out ou perdido).");
     }
+    if (r.resumo.lead.status === "agendado") r.resumo.lead.status = "respondeu";
     evento(r, "recomecada_ia", { modo_anterior: r.resumo.modo });
     mudarModo(r, "ia");
   },

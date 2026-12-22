@@ -74,6 +74,7 @@ class AcoesPainel:
         Para testes (Marcos, 21/12/2026: "Não apague"). O painel continua mostrando a conversa inteira;
         a IA só lê o que chegar depois de `reiniciada_em` e volta para a entrada suave e a pergunta do nome.
         O resumo que a IA escreveu sai do lead (ele leva o nome da pessoa) e fica guardado no evento.
+        Quem estava agendado volta a "respondeu": a ligação antiga libera o horário na agenda do Marcos.
         """
         conversa, lead = await self._conversa_e_lead(conversa_id)
         if lead["status"] in ENCERRADOS or await self.repo.em_optout(lead["telefone"]):
@@ -88,6 +89,9 @@ class AcoesPainel:
         if lead.get("resumo"):
             dados["resumo_anterior"] = lead["resumo"]
             await self.repo.atualizar_lead(lead["id"], resumo=None)
+        if lead["status"] == "agendado":
+            dados["status_anterior"] = "agendado"
+            await self.repo.atualizar_lead(lead["id"], status="respondeu")
         await self.repo.registrar_evento(lead["id"], "recomecada_ia", dados)
 
     async def pausar(self, conversa_id: str) -> None:

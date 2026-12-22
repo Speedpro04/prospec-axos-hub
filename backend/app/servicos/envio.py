@@ -125,7 +125,7 @@ class Envio:
         lead = await self._proximo_lead(campanha)
         if lead is None:
             return f"{nome}: fila vazia"
-        if await self._abordar(campanha, lead, momento):
+        if await self.abordar(campanha, lead, momento):
             await self._marcar_envio(campanha, momento)
             return f"{nome}: abordou {lead['telefone']}"
         return f"{nome}: falha ao abordar {lead['telefone']}"
@@ -142,7 +142,7 @@ class Envio:
             return None
         return lead
 
-    async def _abordar(self, campanha: dict, lead: dict, momento: datetime) -> bool:
+    async def abordar(self, campanha: dict, lead: dict, momento: datetime) -> bool:
         resultado = await self.agente.primeira_mensagem(campanha, lead, momento, "abertura")
         conversa = await self.repo.obter_ou_criar_conversa(lead["id"])
         await self.repo.registrar_uso(conversa["id"], self.atendimento.agente_modelo, resultado.uso,

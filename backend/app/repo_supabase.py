@@ -310,6 +310,13 @@ class RepoSupabase:
             {"id": 1, **_serializar(campos), "atualizado_em": datetime.now().astimezone().isoformat()}).execute())
         return await self.configuracoes()
 
+    async def ensaio_vencido(self, desde, ate):
+        return await self._um(self._t("ensaios").select("*").is_("feito_em", "null").gte("quando", desde.isoformat())
+                              .lte("quando", ate.isoformat()).order("quando"))
+
+    async def marcar_ensaio(self, ensaio_id, **campos):
+        await self._atualizar("ensaios", ensaio_id, campos)
+
     async def abordados_hoje_total(self, desde):
         r = await self._rodar(lambda: self._t("leads").select("id", count="exact")
                               .gte("abordado_em", desde.isoformat()).limit(1).execute())
