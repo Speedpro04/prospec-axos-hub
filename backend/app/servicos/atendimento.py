@@ -194,11 +194,9 @@ class Atendimento:
         if lead is None:
             if not msg.de_mim:
                 log.info("Mensagem de número fora da base: %s", msg.telefone)
-                # Pode ser conversa pessoal do chip: o texto não vai para o banco nem para o log, só para o aviso.
+                # Pode ser conversa pessoal do chip: o texto não é guardado e o Marcos não é avisado.
                 await self.repo.registrar_evento(None, "contato_desconhecido",
                                                  {"telefone": msg.telefone, "nome": msg.nome_contato})
-                await self.avisar(f"Mensagem de um número fora da base ({msg.telefone}): {msg.texto[:200]}",
-                                  msg.instancia, "fora_do_esperado")
             return "desconhecido"
 
         # Sem nome no cadastro: usa o nome do perfil do WhatsApp, se parecer nome de pessoa.

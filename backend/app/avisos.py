@@ -5,6 +5,6 @@ TIPOS_AVISO: dict[str, str] = {
     "agendamento": "aviso_agendamento",            # call agendada pela IA
     "desconectado": "aviso_desconectado",          # número caiu na Evolution
     "campanha_pausada": "aviso_campanha_pausada",  # pausa automática por baixa resposta
-    "fora_do_esperado": "aviso_fora_do_esperado",  # número fora da base ou lead no número errado
+    "fora_do_esperado": "aviso_fora_do_esperado",  # lead no número errado ou pedido de LGPD
 }
 # "gasto" (alerta de gasto com IA) não tem chave: liga quando o alerta tem valor.

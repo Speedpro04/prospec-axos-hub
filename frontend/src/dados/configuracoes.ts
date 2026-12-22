@@ -75,7 +75,7 @@ export const TIPOS_AVISO = [
   { chave: "aviso_agendamento", rotulo: "Call agendada", texto: "O lead aceitou conversar e a IA anotou o horário." },
   { chave: "aviso_desconectado", rotulo: "Número desconectado", texto: "Um dos números caiu na Evolution. O aviso sai pelo outro número." },
   { chave: "aviso_campanha_pausada", rotulo: "Campanha pausada", texto: "A campanha parou sozinha porque quase ninguém respondeu." },
-  { chave: "aviso_fora_do_esperado", rotulo: "Mensagem fora do esperado", texto: "Escreveu alguém que não está na base, ou um lead mandou mensagem no número do outro produto." },
+  { chave: "aviso_fora_do_esperado", rotulo: "Mensagem fora do esperado", texto: "Um lead mandou mensagem no número do outro produto, ou alguém pediu para apagar os dados (LGPD)." },
 ] as const satisfies readonly { chave: keyof Configuracoes; rotulo: string; texto: string }[];
 
 export type ChaveAviso = (typeof TIPOS_AVISO)[number]["chave"];
