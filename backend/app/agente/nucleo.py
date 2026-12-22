@@ -89,6 +89,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "cita": guarda.cita_produto(historico, produto),
             "site_enviado": guarda.site_enviado(historico, site),
             "cumprimentou": cumprimentou,
+            "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
         }
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
@@ -180,6 +181,17 @@ class Agente:
             return None, "guardrail: " + "; ".join(restantes)[:300]
         return novo, None
 
+    async def _escrever_de_novo(self, system: list[dict], base: list[dict], acoes: list[dict], uso_total: dict) -> str:
+        """Pede só o texto da mensagem, sem ferramentas, quando a resposta veio vazia."""
+        log.warning("Resposta sem texto: pedindo a mensagem de novo")
+        feito = list(dict.fromkeys(_ACAO_FALADA.get(a.get("ferramenta"), "usou uma ferramenta") for a in acoes))
+        ja_feito = f"Nesta resposta você já {', '.join(feito)}: isso está feito. " if feito else ""
+        aviso = {"type": "text", "text": f"Instrução interna: {ja_feito}Falta a mensagem para o contato. Escreva agora, "
+                                         "no mesmo tom. Responda só com o texto da mensagem."}
+        resposta = await self._chamar([*system, aviso], base, None)
+        _somar(uso_total, uso_de(resposta.usage))
+        return "" if resposta.stop_reason in ("refusal", "max_tokens") else limpar_texto(_texto_final(resposta))
+
     async def responder(self, ctx: ferramentas.Contexto, historico: list[dict], momento: datetime) -> Resultado:
         # os arquivos da campanha só existem aqui: a primeira mensagem e os lembretes saem só com texto
         # histórico cortado (conversa longa): a pergunta do nome pode ter ficado de fora, mas já foi feita
@@ -207,6 +219,13 @@ class Agente:
 
             if resposta.stop_reason != "tool_use":
                 texto = limpar_texto(_texto_final(resposta))
+                if not texto and not ctx.midias_para_enviar:
+                    # às vezes o modelo usa a ferramenta e encerra sem escrever: o contato ficaria sem resposta
+                    texto = await self._escrever_de_novo(system, montar_mensagens(historico), ctx.acoes, uso_total)
+                    custo = custo_usd(uso_total)
+                    if not texto:
+                        return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
+                                         motivo_parada="sem texto", uso=uso_total, custo_usd=custo)
                 if texto:
                     texto, motivo = await self._conferir(system, montar_mensagens(historico), texto, ctx.campanha,
                                                          uso_total, ja_perguntou_nome=ja_perguntou_nome,
@@ -244,7 +263,7 @@ class Agente:
         ja_perguntou_nome = guarda.perguntou_nome(anteriores)
         system = _system(campanha, lead, momento, None, anteriores, ja_perguntou_nome)
         mensagens = montar_mensagens(historico or [])
-        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo)}"
+        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo, campanha.get("produto"))}"
         if mensagens and mensagens[-1]["role"] == "user":
             mensagens[-1]["content"] += "\n" + pedido
         else:

@@ -44,7 +44,8 @@ _INTERNO = re.compile(
     # Sigilo (Marcos, 21/12/2026): nunca dizer como o sistema é feito nem que tecnologia usamos.
     r"\bevolution\b|\belevenlabs\b|\beleven labs\b|\bsupabase\b|\bopenai\b|\bchat ?gpt\b|\bgpt\b|\bgemini\b|"
     r"\bllm\b|\bbaileys\b|\bredis\b|\bfastapi\b|\bpython\b|\bn8n\b|\bzapier\b|\bwebhook\b|\bapi\b|"
-    r"\bvoz (clonada|sint[eé]tica)\b|\bclone de voz\b)",
+    r"\bvoz (clonada|sint[eé]tica)\b|\bclone de voz\b|"
+    r"\btransfer[eê]ncia (j[aá] )?(foi |n[aã]o foi |est[aá] )?(acionada|registrada|cancelada|ignorada|feita por engano))",
     re.IGNORECASE)
 
 # Cada atendente fala só do seu produto (AGENT.md, seção 2).
@@ -123,6 +124,31 @@ def puxa_assunto(texto: str, produto: str | None = None) -> bool:
     limpo = _sem_acento(texto or "")
     citado = _PRODUTO_CITADO.get(produto or "")
     return bool(_PUXA_ASSUNTO.search(limpo) or (citado and citado.search(limpo)))
+
+
+# "O que é o Programa Atlas?": tem resposta pronta no roteiro (Marcos, 22/12/2026).
+_PERGUNTA_O_QUE_E = re.compile(
+    r"\b(do que|de que|sobre o que) (e que )?se trata\b|\bse trata d[eo] que\b|\bsobre o que\b|\b(pra|para) que serve\b|"
+    r"\bo que (e|eh|seria|faz) ((o|esse|este|um) )?(programa|atlas|isso)\b|"
+    r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do) (o |esse )?"
+    r"(programa|atlas|isso)))\b")
+
+
+def pergunta_o_que_e(texto: str) -> bool:
+    """Se o contato perguntou o que é o produto, do que se trata ou para que serve."""
+    return bool(_PERGUNTA_O_QUE_E.search(_sem_acento(texto or "")))
+
+
+_NAO_CONHECE = re.compile(
+    r"^\W*(ainda )?(nao|nunca|n)\b(?!.*\b(conheco|ouvi|vi|sei)\b.*\bmas ja\b)|\b(nao|nunca) (o |a |te )?(conhec\w*|ouvi\w*|vi)\b|"
+    r"\b(primeira vez|nem sei|nao sei o que)\b")
+
+
+def respondeu_que_nao_conhece(historico: list[dict]) -> bool:
+    """Se a última fala do Marcos perguntou se a pessoa conhece o produto e ela respondeu que não."""
+    falas = [m for m in historico if m.get("autor") in ("ia", "humano")]
+    return bool(falas and perguntou_se_conhece(falas[-1:])
+                and _NAO_CONHECE.search(_sem_acento(falas_finais_do_lead(historico))))
 
 
 def assunto_puxado(historico: list[dict], produto: str | None = None) -> bool:

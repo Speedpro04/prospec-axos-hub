@@ -255,3 +255,69 @@ def test_percebe_o_nome_nas_duas_ultimas_falas():
         assert nome_usado_recentemente([ia(frase)])
     for frase in ("Imagino, fim de ano é puxado!", "Combinado, então: segunda, 28/12.", "Boa, tudo certo por aqui."):
         assert not nome_usado_recentemente([ia(frase)])
+
+
+def test_apresentacao_de_cada_produto():
+    """Marcos (22/12/2026): nas Marinas, "Marcos, do Programa Atlas"; no Axos Relatórios, "Marcos, da Axos Hub"."""
+    from app.agente import guarda
+    from app.agente.prompt import bloco_fixo, instrucao_abertura
+    atlas = bloco_fixo({"produto": "programa_atlas", "objetivo": "marcar"})
+    axos = bloco_fixo({"produto": "axos_relatorios", "objetivo": "marcar"})
+    assert "Aqui é o Marcos, do Programa Atlas" in atlas and "Marcos, da Axos Hub" not in atlas
+    assert "Aqui é o Marcos, da Axos Hub" in axos and "Programa Atlas" not in axos
+    assert "Marcos, do Programa Atlas" in instrucao_abertura("abertura", "programa_atlas")
+    assert "Marcos, da Axos Hub" in instrucao_abertura("abertura", "axos_relatorios")
+    fala = "Boa noite! Aqui é o Marcos, do Programa Atlas. Com quem eu falo?"
+    assert guarda.problemas(fala, {"produto": "programa_atlas"}, primeira=True) == []
+    assert not guarda.nome_usado_recentemente([{"autor": "ia", "texto": fala}])
+
+
+def test_o_que_e_o_programa_atlas_tem_resposta_pronta():
+    from app.agente.guarda import pergunta_o_que_e, problemas
+    from app.agente.prompt import _fase
+    for t in ["O que é o Programa Atlas?", "Não conheço não. Do que se trata?", "vc pode me falar dele e para que serve?",
+              "me explica sobre o programa atlas", "O que é isso?", "quero saber sobre o programa atlas"]:
+        assert pergunta_o_que_e(t), t
+    for t in ["Não conheço", "Tem site?", "Quanto custa?", "Sou da Marina Prata", "Em que posso ajudar?",
+              "O que é preciso para começar?", "Vou falar do barco com meu sócio"]:
+        assert not pergunta_o_que_e(t), t
+    base = dict(assunto_puxado=True, nome_perguntado=True, site="https://yachtsatlas.online", site_enviado=False,
+                puxou_agora=True, perguntou_conhece=True, cumprimentou=False, cita=False, o_que_e=True)
+    assert "Use a resposta pronta do playbook" in _fase(3, produto="programa_atlas", **base)
+    assert "resposta pronta" not in _fase(3, produto="axos_relatorios", **base)
+    # chegou perguntando, sem apresentação: apresenta-se e pergunta o nome, como antes
+    assert "resposta pronta" not in _fase(0, produto="programa_atlas", **{**base, "nome_perguntado": False})
+    # o texto aprovado do roteiro passa pelos guardrails como está
+    from pathlib import Path
+    roteiro = (Path(__file__).parents[2] / "docs/roteiros/programa-atlas.txt").read_text(encoding="utf-8")
+    pronta = roteiro.split('não conhece)\n"')[1].split('"\n')[0]
+    assert pronta.startswith("O Programa Atlas foi desenvolvido") and pronta.endswith("concorda?")
+    assert problemas(pronta, {"produto": "programa_atlas"}, ja_perguntou_nome=True, respondendo_assunto=True,
+                     gestao_liberada=False) == []
+
+
+def test_nao_comenta_transferencia_com_o_contato():
+    from app.agente.guarda import problemas
+    assert problemas("Entendi que a transferência foi acionada por engano, sigo com você.", {"produto": "programa_atlas"})
+    assert not problemas("A transferência de propriedade do barco entra no histórico.", {"produto": "programa_atlas"})
+
+
+def test_pergunta_se_conhece_com_o_nome_e_resposta_pronta_no_nao_conheco():
+    """Marcos (22/12/2026): "você já conhece o Programa Atlas, João?" provoca a resposta pronta."""
+    from datetime import datetime
+    from app.agente.guarda import respondeu_que_nao_conhece
+    from app.agente.nucleo import _system
+    ia = lambda t: {"autor": "ia", "direcao": "saida", "texto": t}
+    lead = lambda t: {"autor": "lead", "direcao": "entrada", "texto": t}
+    inicio = [lead("Boa noite"), ia("Boa noite! Aqui é o Marcos, do Programa Atlas. Com quem eu falo?"), lead("Sérgio"),
+              ia("Prazer, Sérgio! Tudo bem por aí?"), lead("Tudo certo")]
+    camp = {"produto": "programa_atlas", "objetivo": "marcar", "site_url": "https://yachtsatlas.online"}
+    fase = lambda h: _system(camp, {}, datetime(2026, 12, 22, 20, 0), None, h, True)[1]["text"]
+    assert "com o nome da pessoa no lugar" in fase(inicio) and "não use o nome" not in fase(inicio)
+    pergunta = ia("Que bom! Você já conhece o Programa Atlas, Sérgio?")
+    for nao in ("Não", "Não conheço não", "Nunca ouvi falar", "Ainda não", "É a primeira vez que ouço"):
+        assert respondeu_que_nao_conhece([*inicio, pergunta, lead(nao)]), nao
+        assert "Use a resposta pronta do playbook" in fase([*inicio, pergunta, lead(nao)])
+    for sim in ("Já ouvi falar", "Conheço sim", "Sim, vi no Instagram"):
+        assert not respondeu_que_nao_conhece([*inicio, pergunta, lead(sim)]), sim
+    assert not respondeu_que_nao_conhece([*inicio[:-1], lead("Não muito bem")])  # a pergunta era outra

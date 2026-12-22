@@ -21,8 +21,10 @@ log = logging.getLogger(__name__)
 # o site, seguir conversa normalmente"). Isso não é transferência: a conversa segue com a IA. Só o que nega a própria
 # transferência: "a pergunta não se aplica ao playbook" ou "não é necessária a reunião" continuam transferindo.
 _TRANSFERENCIA_NEGADA = re.compile(
-    r"^\W*nao (se )?aplic|\bnenhuma transferencia|\bsem (necessidade de )?transferencia|\bnao transferir\b"
-    r"|\bnao precisa (transferir|de transferencia)|\bnao (e |eh )?(o )?caso de transfer|\bnao (e |eh )?necessari[ao] transf"
+    r"^\W*(nao|nenhum|nenhuma|nada|n/?a|placeholder)?\W*$|^\W*nao (usar|usad[oa]|utiliza\w*)\s*([.,;:]|$)"
+    r"|^\W*nao (se )?aplic|\bnenhuma transferencia|\bsem (necessidade de )?transferencia|\bnao[ _]transferir\b"
+    r"|^\W*(nao|nenhum)\s*[.;,:]|\bnao (tenho|ha|existe) motivo\b|\bchamada nao deve ser feita\b"
+    r"|\bnao precisa (transferir|de transferencia)|\bnao (e |eh )?(o )?caso (de|para) transfer|\bnao (e |eh )?necessari[ao] transf"
     r"|\bseguir (a )?conversa normalmente|\bapenas registrando\b|\bignorar\W*$")
 
 
@@ -183,7 +185,7 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
         if _TRANSFERENCIA_NEGADA.search(motivo.lower()):
             log.warning("Transferência sem motivo real, ignorada: %s", entrada.get("motivo"))
             return ("Nada foi transferido: o próprio motivo diz que não é caso de transferência. Siga a conversa com o "
-                    "contato e não chame esta ferramenta sem motivo real.")
+                    "contato, sem comentar isso com ele, e não chame esta ferramenta sem motivo real.")
 
     ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
 

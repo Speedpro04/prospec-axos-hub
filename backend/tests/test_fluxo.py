@@ -95,6 +95,23 @@ async def test_transferencia_que_o_proprio_motivo_nega_nao_para_a_ia(montar):
     assert "Nada foi transferido" in str(claude.chamadas[1]["messages"][-1]["content"])
 
 
+async def test_resposta_vazia_depois_da_ferramenta_pede_o_texto_de_novo(montar):
+    # Simulação de 22/12/2026: o modelo registrou a qualificação e encerrou sem escrever; o contato ficaria sem resposta.
+    quali = ferramenta("registrar_qualificacao", {"respostas": [], "score": 50, "resumo": "Paulo, 40 barcos."})
+    repo, evo, claude, at, camp = montar(resposta(quali), resposta(texto("")), resposta(texto("Boa frota, Paulo!")),
+                                         resposta(texto("")), resposta(texto("")))
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Temos umas 40 embarcações", "E1"))
+    await at.aguardar_pendentes()
+    assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == ["Boa frota, Paulo!"]
+    assert "tools" not in claude.chamadas[2]
+    # vazia duas vezes: vai para o Marcos, com aviso
+    await at.receber(recebida("E aí?", "E2"))
+    await at.aguardar_pendentes()
+    assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "humano"
+    assert [m for m in evo.enviadas if m["telefone"] == MARCOS]
+
+
 def test_trava_so_segura_a_transferencia_que_se_nega():
     from app.agente.ferramentas import _TRANSFERENCIA_NEGADA
     import unicodedata
@@ -102,12 +119,16 @@ def test_trava_so_segura_a_transferencia_que_se_nega():
     for motivo in ["Não aplicável", "Não aplicável: contato pediu o site, o que é permitido. Mensagem segue normal.",
                    "Não aplicável; contato pediu site e está em fluxo normal. (Nota: sem transferência)",
                    "Não é o caso de transferir; apenas registrando sem ação. Ignorar.",
-                   "Contato pediu site e demonstra interesse; seguir conversa normalmente."]:
+                   "Contato pediu site e demonstra interesse; seguir conversa normalmente.",
+                   "Não usar. Apenas registro de qualificação em andamento.", "Não usar", "Não usar, placeholder.", "Não usado", "Não", "NAO_TRANSFERIR",
+                   "Não tenho motivo para transferir; esta chamada não deve ser feita.",
+                   "Nenhum. Mensagem de continuidade, não é caso para transferir.", "Nenhum", "N/A", ""]:
         assert _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
     for motivo in ["Pediu preço que o playbook não responde", "Contato quer fechar agora",
                    "A dúvida técnica não se aplica ao playbook; precisa do Marcos",
                    "Contato disse que não é necessária a reunião, quer o preço agora",
-                   "Reclamação sobre cobrança"]:
+                   "Reclamação sobre cobrança", "Não quer usar o sistema sem falar com uma pessoa",
+                   "Não soube responder a dúvida de integração", "Nenhuma resposta do playbook serve para a dúvida"]:
         assert not _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
 
 

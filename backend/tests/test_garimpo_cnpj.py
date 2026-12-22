@@ -297,7 +297,8 @@ def montar_cnpj(*respostas_ia, evo=None, empresas=()):
     return repo, claude, evo, garimpeiro, campanha
 
 
-async def test_rodada_pela_receita_pula_estado_vazio_e_escolhe_o_numero_com_whatsapp():
+async def test_rodada_pela_receita_pula_estado_vazio_e_escolhe_o_numero_com_whatsapp(monkeypatch):
+    monkeypatch.setattr(garimpo_painel, "agora", lambda fuso: MANHA)  # "hoje" é o dia da rodada
     empresas = [
         empresa_base("11111111000101", fantasia="ENDTEC", telefones=("+551238330001", "+5512999110001")),
         empresa_base("22222222000101", nome="VISTORIA VEICULAR Y", telefones=("+5512999110002",)),
