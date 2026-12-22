@@ -237,6 +237,27 @@ async def test_mensagem_no_numero_de_outro_produto_nao_aciona_ia(montar):
     assert any(e["tipo"] == "instancia_divergente" and e["lead_id"] == lead["id"] for e in repo.eventos)
 
 
+@pytest.mark.parametrize("cenario", ["avisa", "aviso_desligado", "sem_numero"])
+async def test_texto_de_quem_esta_fora_da_base_nao_e_guardado(montar, monkeypatch, caplog, cenario):
+    repo, evo, claude, at, camp = montar()  # nenhuma chamada ao modelo é esperada
+    caplog.set_level("INFO")
+
+    async def configuracoes():
+        return {"aviso_fora_do_esperado": cenario != "aviso_desligado", "numero_aviso": None}
+
+    monkeypatch.setattr(at, "configuracoes", configuracoes)
+    if cenario == "sem_numero":
+        at.numero_aviso = ""
+
+    assert await at.receber(recebida("assunto pessoal", "E1", tel="+5512911112222")) == "desconhecido"
+
+    evento = next(e for e in repo.eventos if e["tipo"] == "contato_desconhecido")
+    assert evento["dados"]["telefone"] == "+5512911112222"
+    assert "assunto pessoal" not in str(repo.eventos) + str(repo.mensagens) + caplog.text
+    avisos = [m["texto"] for m in evo.enviadas if m["telefone"] == MARCOS]
+    assert len(avisos) == (1 if cenario == "avisa" else 0)
+
+
 async def test_guardrail_pede_reescrita_e_envia_a_versao_corrigida(montar):
     repo, evo, claude, at, camp = montar(
         resposta(texto("Custa R$ 897 por mês.")),

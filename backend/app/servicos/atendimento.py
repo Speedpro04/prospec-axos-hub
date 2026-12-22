@@ -132,11 +132,11 @@ class Atendimento:
         cfg = await self.configuracoes()
         chave = TIPOS_AVISO.get(tipo)
         if chave and not cfg.get(chave, True):
-            log.info("Aviso desligado nas Configurações (%s): %s", tipo, texto)
+            log.info("Aviso desligado nas Configurações (%s)", tipo)
             return
         numero = cfg.get("numero_aviso") or self.numero_aviso
         if not numero:
-            log.info("Aviso (sem número configurado): %s", texto)
+            log.info("Aviso sem número configurado (%s)", tipo)
             return
         try:
             await self.whatsapp.enviar_texto(instancia, numero, texto)
@@ -194,9 +194,9 @@ class Atendimento:
         if lead is None:
             if not msg.de_mim:
                 log.info("Mensagem de número fora da base: %s", msg.telefone)
+                # Pode ser conversa pessoal do chip: o texto não vai para o banco nem para o log, só para o aviso.
                 await self.repo.registrar_evento(None, "contato_desconhecido",
-                                                 {"telefone": msg.telefone, "texto": msg.texto[:500],
-                                                  "nome": msg.nome_contato})
+                                                 {"telefone": msg.telefone, "nome": msg.nome_contato})
                 await self.avisar(f"Mensagem de um número fora da base ({msg.telefone}): {msg.texto[:200]}",
                                   msg.instancia, "fora_do_esperado")
             return "desconhecido"
