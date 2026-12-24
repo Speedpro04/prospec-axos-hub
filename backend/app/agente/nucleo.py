@@ -169,13 +169,13 @@ class Agente:
     async def _conferir(self, system: list[dict], base: list[dict], texto: str, campanha: dict,
                         uso_total: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
                         acoes: list[dict] | None = None, respondendo_assunto: bool = False,
-                        gestao: bool = True) -> tuple[str | None, str | None]:
+                        gestao: bool = True, quantidades: Collection[str] = ()) -> tuple[str | None, str | None]:
         """Guardrails de saída: uma reescrita se o texto quebrar regra; insistiu, não envia nada.
 
         A reescrita é uma chamada nova: `base` é a conversa só em texto (sem blocos de thinking nem de ferramenta) e o
         aviso com a mensagem barrada vai no system. Devolve (texto, motivo_parada).
         """
-        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao)
+        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao, quantidades)
         if not erros:
             return texto, None
         log.warning("Guardrail barrou a mensagem: %s", erros)
@@ -184,7 +184,8 @@ class Agente:
         resposta = await self._chamar([*system, aviso], base, None)
         _somar(uso_total, uso_de(resposta.usage))
         novo = limpar_texto(_texto_final(resposta)) if resposta.stop_reason not in ("refusal", "max_tokens") else ""
-        restantes = (guarda.problemas(novo, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao)
+        restantes = (guarda.problemas(novo, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao,
+                                      quantidades)
                      if novo else ["sem texto"])
         if restantes:
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
@@ -251,7 +252,9 @@ class Agente:
                     texto, motivo = await self._conferir(system, montar_mensagens(historico), texto, ctx.campanha,
                                                          uso_total, ja_perguntou_nome=ja_perguntou_nome,
                                                          acoes=ctx.acoes, respondendo_assunto=respondendo,
-                                                         gestao=gestao)
+                                                         gestao=gestao,
+                                                         quantidades=guarda.quantidades_do_contato(
+                                                             historico, ctx.campanha.get("produto")))
                     custo = custo_usd(uso_total)
                     if motivo:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
@@ -317,7 +320,7 @@ class Agente:
         ja_perguntou_nome = guarda.perguntou_nome(anteriores)
         system = _system(campanha, lead, momento, None, anteriores, ja_perguntou_nome)
         mensagens = montar_mensagens(historico or [])
-        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo, campanha.get("produto"))}"
+        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo, campanha.get("produto"), guarda.saudacao(momento))}"
         if mensagens and mensagens[-1]["role"] == "user":
             mensagens[-1]["content"] += "\n" + pedido
         else:
@@ -333,4 +336,5 @@ class Agente:
                                                  gestao=gestao_liberada(anteriores))
             if motivo:
                 return Resultado(None, motivo_parada=motivo, uso=uso, custo_usd=custo_usd(uso))
+            texto = guarda.acertar_saudacao(texto, momento)
         return Resultado(texto or None, uso=uso, custo_usd=custo_usd(uso))

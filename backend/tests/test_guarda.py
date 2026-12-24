@@ -344,3 +344,48 @@ def test_pergunta_se_conhece_com_o_nome_e_resposta_pronta_no_nao_conheco():
     for sim in ("Já ouvi falar", "Conheço sim", "Sim, vi no Instagram"):
         assert not respondeu_que_nao_conhece([*inicio, pergunta, lead(sim)]), sim
     assert not respondeu_que_nao_conhece([*inicio[:-1], lead("Não muito bem")])  # a pergunta era outra
+
+
+def _laudos(resposta_do_contato, pergunta="Quantos laudos vocês emitem, mais ou menos?"):
+    from app.agente.guarda import quantidades_do_contato
+    return quantidades_do_contato([{"autor": "ia", "texto": pergunta}, {"autor": "lead", "texto": resposta_do_contato}],
+                                  "axos_relatorios")
+
+
+def test_quantidade_de_laudos_nao_e_preco():
+    # 22/12/2026: "uns 30 por mês", falando de laudos, parava a conversa e passava para o Marcos
+    assert problemas("Uns 30 por mês já é bastante coisa!", AXOS, quantidades=_laudos("uns 30 por mês")) == []
+    assert problemas("Entendi, 40/mês.", AXOS, quantidades=_laudos("30 a 40")) == []
+    assert problemas("Boa, 1.200 por mês é volume!", AXOS, quantidades=_laudos("fazemos 1.200 laudos", "Oi")) == []
+
+
+@pytest.mark.parametrize("texto, contato, pergunta", [
+    ("Uns 30 por mês já é bastante!", "bastante", "Quantos laudos por mês?"),        # a pessoa não disse 30
+    ("O plano sai 147 por mês.", "uns 30", "Quantos laudos por mês?"),
+    ("Com 30 laudos, fica por 397 por mês.", "uns 30", "Quantos laudos por mês?"),
+    ("Isso, 147 por mês.", "O plano é 147?", "Quantos laudos por mês?"),              # a pessoa falou de dinheiro
+    ("Isso, 147 por mês.", "147?", "Já viu o site?"),                                # ninguém falava de laudos
+    ("São 30 reais.", "uns 30", "Quantos laudos por mês?"),
+    ("O plano é 30 por mês.", "uns 30", "Quantos laudos por mês?"),
+])
+def test_valor_continua_barrado_no_axos(texto, contato, pergunta):
+    assert any("preço" in e for e in problemas(texto, AXOS, quantidades=_laudos(contato, pergunta)))
+
+
+def test_no_atlas_a_trava_de_preco_nao_muda():
+    from app.agente.guarda import quantidades_do_contato
+    conversa = [{"autor": "ia", "texto": "Quantos laudos?"}, {"autor": "lead", "texto": "uns 30 laudos"}]
+    assert not quantidades_do_contato(conversa, "programa_atlas")
+
+
+@pytest.mark.parametrize("hora, minuto, certa", [(9, 7, "Bom dia"), (11, 26, "Bom dia"), (12, 0, "Boa tarde"),
+                                                 (17, 59, "Boa tarde"), (18, 0, "Boa noite")])
+def test_saudacao_da_abertura_sai_do_relogio(hora, minuto, certa):
+    from datetime import datetime
+
+    from app.agente.guarda import acertar_saudacao
+    momento = datetime(2026, 12, 23, hora, minuto)
+    for escrita in ("Bom dia", "Boa tarde", "Boa noite"):
+        assert acertar_saudacao(f"{escrita}! Aqui é o Marcos.", momento) == f"{certa}! Aqui é o Marcos."
+    assert acertar_saudacao("Oi, boa noite! Aqui é o Marcos.", momento) == f"Oi, {certa.lower()}! Aqui é o Marcos."
+    assert acertar_saudacao("Oi! Com quem eu falo?", momento) == "Oi! Com quem eu falo?"

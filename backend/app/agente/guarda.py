@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Collection
+from datetime import datetime
 
 TETO_CARACTERES = 700  # 1 a 3 frases curtas ficam bem abaixo disso
 
@@ -22,6 +24,13 @@ def _sem_acento(texto: str) -> str:
 _PRECO = re.compile(
     r"r\$|\d[\d.,]*\s*(reais|mil reais|/\s*m[eê]s|por m[eê]s|ao m[eê]s|mensais)|\b(usd|us\$|d[oó]lar)",
     re.IGNORECASE)
+# Quantidade não é valor (22/12/2026: a pessoa disse que faz "uns 30 por mês", de laudos, e a conversa parou). Um número
+# "por mês" só passa se foi a própria pessoa que o deu como quantidade e se nada na mensagem fala de dinheiro.
+_POR_MES = re.compile(r"(\d[\d.,]*)\s*(?:/\s*m[eê]s|por m[eê]s|ao m[eê]s|mensais)", re.IGNORECASE)
+_DINHEIRO = re.compile(
+    r"r\$|\breais\b|\b(usd|us\$|dolar\w*|preco\w*|valor\w*|mensalidade\w*|plano\w*|assinatura\w*|cust[aeo]\w*|"
+    r"cobr\w+|pag[aou]\w*|investimento\w*|car[oa]s?|barat\w+)\b|\b(sai|fica|sao) (por|em|a partir)\b")
+_UNIDADE = {"axos_relatorios": re.compile(r"\b(laudos?|relatorios?|ensaios?|inspec\w+|juntas?|soldas?|pecas?)\b")}
 _DESCONTO = re.compile(r"\bdesconto\b|\bgr[aá]tis para sempre\b", re.IGNORECASE)
 _PORCENTAGEM = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(com|online|net|org|io|app)(\.br)?\b\S*)", re.IGNORECASE)
@@ -212,6 +221,22 @@ def teste_citado(historico: list[dict]) -> bool:
     return any(m.get("autor") in ("ia", "humano") and "30 dias" in (m.get("texto") or "") for m in historico)
 
 
+_SAUDACAO = re.compile(r"^(\W*(?:(?:oi|ol[aá]|opa)\W+)?)(bom dia|boa tarde|boa noite)\b", re.IGNORECASE)
+
+
+def saudacao(momento: datetime) -> str:
+    """Bom dia até o meio-dia, boa tarde até as 18h, boa noite depois."""
+    return "Bom dia" if momento.hour < 12 else "Boa tarde" if momento.hour < 18 else "Boa noite"
+
+
+def acertar_saudacao(texto: str, momento: datetime) -> str:
+    """A saudação do começo sai do relógio (em 23/12/2026, às 11h26, a IA escreveu "Boa tarde")."""
+    def trocar(m: re.Match) -> str:
+        certa = saudacao(momento)
+        return m.group(1) + (certa if m.group(2)[0].isupper() else certa.lower())
+    return _SAUDACAO.sub(trocar, texto, count=1)
+
+
 def cumprimenta(texto: str) -> bool:
     return bool(_CUMPRIMENTO.search(_sem_acento(texto or "")))
 
@@ -261,8 +286,32 @@ def _dominio(url: str | None) -> str | None:
     return m.group(1).lower().rstrip(".,;:!?)") if m else None
 
 
+def quantidades_do_contato(historico: list[dict], produto: str | None) -> frozenset[str]:
+    """Números que a pessoa deu como quantidade ("uns 30 por mês", respondendo quantos laudos)."""
+    unidade = _UNIDADE.get(produto or "")
+    if not unidade:
+        return frozenset()
+    numeros: set[str] = set()
+    pergunta = ""
+    for m in historico:
+        fala = _sem_acento(m.get("texto") or "")
+        if m.get("autor") != "lead":
+            pergunta = fala
+        elif not _DINHEIRO.search(fala) and (
+                unidade.search(fala) or (re.search(r"\bquant[oa]s\b", pergunta) and unidade.search(pergunta))):
+            numeros.update(n.rstrip(".,") for n in re.findall(r"\d[\d.,]*", fala))
+    return frozenset(numeros)
+
+
+def _cita_preco(texto: str, quantidades: Collection[str]) -> bool:
+    if quantidades and not _DINHEIRO.search(_sem_acento(texto)):
+        texto = _POR_MES.sub(lambda m: "" if m.group(1).rstrip(".,") in quantidades else m.group(0), texto)
+    return bool(_PRECO.search(texto))
+
+
 def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
-              respondendo_assunto: bool = False, gestao_liberada: bool = True) -> list[str]:
+              respondendo_assunto: bool = False, gestao_liberada: bool = True,
+              quantidades: Collection[str] = ()) -> list[str]:
     """O que impede o texto de ir ao contato, em frases curtas para a reescrita. Vazia = pode enviar."""
     erros: list[str] = []
     if ja_perguntou_nome and pergunta_nome(texto):
@@ -278,7 +327,7 @@ def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_n
                      "conversa, com uma pergunta sobre o que a pessoa acabou de dizer ou sobre o produto")
     if len(texto) > TETO_CARACTERES:
         erros.append(f"está longo demais ({len(texto)} caracteres); use de 1 a 3 frases curtas")
-    if _PRECO.search(texto):
+    if _cita_preco(texto, quantidades):
         erros.append("cita preço ou valor; não fale valores, diga que é uma mensalidade fixa e que mostra na conversa")
     # porcentagem só se for fato do roteiro ("100% dessa receita fica com a Marina"); fora disso, é condição comercial
     do_roteiro = {p.replace(" ", "") for p in _PORCENTAGEM.findall(campanha.get("roteiro") or "")}
