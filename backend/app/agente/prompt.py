@@ -44,6 +44,12 @@ GESTAO = {
     "axos_relatorios": "métodos, quantos inspetores, quantos laudos por mês, como fazem o laudo hoje, quem decide",
 }
 
+# O teste grátis que entra no convite para os 15 minutos. No Axos, a própria empresa começa pelo site.
+TESTE_GRATIS = {
+    "programa_atlas": "a Marina pode começar com 30 dias de teste grátis, liberado por você nessa conversa",
+    "axos_relatorios": "a empresa pode começar com 30 dias de teste grátis",
+}
+
 
 def _materiais(midias: list[dict] | None) -> str:
     if not midias:
@@ -209,8 +215,8 @@ def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produ
     # o nome do produto não ouve "você já conhece?"
     entrada = (not gestao_liberada and not sem_apresentacao and not perguntou_conhece and not cita
                and ((trocas == FALAS_ENTRADA_SUAVE and not assunto_puxado) or puxou_agora))
-    # "o que é?" e "não conheço" têm resposta pronta no roteiro das Marinas, com a pergunta final (Marcos, 22/12/2026)
-    if o_que_e and produto == "programa_atlas" and not sem_apresentacao:
+    # "o que é?" e "não conheço" têm resposta pronta nos dois roteiros, com a pergunta final (Marcos, 22 e 24/12/2026)
+    if o_que_e and produto in NOME_PRODUTO and not sem_apresentacao:
         partes = [f"assunto profissional: a pessoa perguntou o que é o {nome} ou disse que não conhece. Use a resposta pronta do playbook para essa pergunta, com a "
                   "pergunta final dela, que é permitida nesta fase. Se você já deu essa resposta antes, responda só o que "
                   "ela quer saber agora, em uma frase"]
@@ -218,9 +224,8 @@ def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produ
     elif gestao_liberada:
         partes = [f"assunto profissional, perguntas sobre a gestão da empresa: já pode perguntar ({gestao}), uma por "
                   "mensagem, e depois convidar para a conversa de 15 minutos"]
-        if produto == "programa_atlas" and not teste_citado:  # Marcos, 22/12/2026
-            partes.append("Quando fizer esse convite, conte também que a Marina pode começar com 30 dias de teste grátis, "
-                          "liberado por você nessa conversa")
+        if produto in TESTE_GRATIS and not teste_citado:  # Marcos, 22/12/2026
+            partes.append(f"Quando fizer esse convite, conte também que {TESTE_GRATIS[produto]}")
     elif entrada:
         partes = [f"entrar no assunto profissional: diga em uma frase o motivo do contato, com mistério, e termine com "
                   f'uma pergunta só: "Você já conhece o {nome}, ...?", com o nome da pessoa no lugar das '

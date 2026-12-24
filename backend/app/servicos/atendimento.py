@@ -409,7 +409,7 @@ class Atendimento:
         do_site = next(m for m in reversed(historico) if guarda.site_enviado([m], campanha.get("site_url")))
         outro_dia = do_site["criado_em"].astimezone(momento.tzinfo).date() != momento.date()
         texto = convite.texto(nome, momento, "vídeo" in do_site["texto"].lower(), outro_dia,
-                              await self.repo.horarios_ocupados(momento))
+                              await self.repo.horarios_ocupados(momento), campanha["produto"])
         cabe = await self._cabe_convite(conversa_id)  # a pessoa pode ter escrito enquanto o nome era conferido
         if cabe is None:
             return "nao_cabe"
@@ -458,7 +458,7 @@ class Atendimento:
         await self.repo.registrar_uso(conversa_id, self.agente_modelo, uso, custo)
         do_site = next(m for m in reversed(historico) if guarda.site_enviado([m], campanha.get("site_url")))
         texto = convite.texto_retorno(nome, momento, "vídeo" in do_site["texto"].lower(), guarda.teste_citado(historico),
-                                      await self.repo.horarios_ocupados(momento))
+                                      await self.repo.horarios_ocupados(momento), campanha["produto"])
         cabe = await self._cabe_retorno(conversa_id)  # a pessoa pode ter escrito enquanto a mensagem era montada
         if cabe is None:
             return "nao_cabe"

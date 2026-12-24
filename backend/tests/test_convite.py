@@ -117,18 +117,56 @@ async def test_sem_convite_quando_marcos_assume_recomeca_ou_ja_agendou(montar):
     assert len(evo.enviadas) == 1
 
 
-async def test_site_repetido_e_outro_produto_nao_marcam_convite(montar):
+async def test_site_repetido_nao_marca_convite(montar):
     repo, evo, claude, at, lead, conversa = await _ate_o_site(montar, resposta(texto(SITE)))
     await at.receber(_msg("Me manda o site de novo?", "E9"))
     await at.aguardar_pendentes()
     assert await at.estado.proximo_horario(AGENDA_CONVITE) is None  # só na primeira vez
 
-    repo, evo, claude, at, camp = montar(resposta(texto("Dá uma olhada: https://axosrelatorios.com")))
+
+# --- Axos Relatórios: mesmos textos, com a empresa e o ensaio no lugar da Marina e da frota (Marcos, 24/12/2026) ---
+def test_textos_aprovados_do_axos():
+    from app.agente.guarda import problemas
+    axos = {"produto": "axos_relatorios"}
+    convidar = convite.texto("Carlos", _em(23, 10), com_video=False, **axos)
+    assert convidar == (
+        "Carlos, conseguiu ver o site? Uma coisa boa: a sua empresa pode começar com 30 dias de teste grátis! Eu te mostro "
+        "como funciona em 15 minutos, com um ensaio de vocês. Fica melhor segunda às 10h ou terça às 15h?")
+    retornar = convite.texto_retorno("Carlos", _em(23, 10), False, False, **axos)
+    assert retornar == (
+        "Bom dia, Carlos! Conseguiu ver o site? Uma coisa boa: a sua empresa pode começar com 30 dias de teste grátis! Eu te "
+        "mostro como funciona em 15 minutos, com um ensaio de vocês. Fica melhor segunda às 10h ou terça às 15h?")
+    assert "30 dias" not in convite.texto_retorno("Carlos", _em(23, 10), False, True, **axos)
+    assert problemas(convidar, axos) == [] and problemas(retornar, axos) == []
+
+
+async def _axos_ate_o_site(montar, *depois):
+    repo, evo, claude, at, camp = montar(resposta(texto("Dá uma olhada: https://axosrelatorios.com")), *depois)
     await repo.atualizar_campanha(camp["id"], produto="axos_relatorios", site_url="https://axosrelatorios.com")
-    repo.novo_lead(camp["id"], TESTE, status="abordado")
-    await at.receber(_msg("Tem site?", "E1"))
+    lead = repo.novo_lead(camp["id"], TESTE, status="abordado")
+    await at.receber(_msg("Aqui é o Carlos. Tem site?", "E1"))
     await at.aguardar_pendentes()
-    assert len(evo.enviadas) == 1 and await at.estado.proximo_horario(AGENDA_CONVITE) is None
+    assert await at.estado.proximo_horario(AGENDA_CONVITE) is not None
+    return evo, at, await repo.obter_ou_criar_conversa(lead["id"])
+
+
+async def test_axos_recebe_o_convite_dele(montar):
+    evo, at, conversa = await _axos_ate_o_site(montar, resposta(texto("Carlos")))
+    assert await at.convidar(conversa["id"], _em(22, 8)) == "enviado"
+    enviado = evo.enviadas[-1]["texto"]
+    assert "a sua empresa pode começar com 30 dias" in enviado and "com um ensaio de vocês" in enviado
+
+
+async def test_axos_recebe_o_retorno_dele(montar):
+    evo, at, conversa = await _axos_ate_o_site(
+        montar, resposta(texto("Combinado, Carlos!")), resposta(texto("SIM")), resposta(texto("Carlos")))
+    await at.receber(_msg("Vou ver e te falo", "E2"))
+    await at.aguardar_pendentes()
+    assert await at.estado.proximo_horario(AGENDA_RETORNO) is not None
+    assert await at.retornar(conversa["id"], _em(28, 10)) == "enviado"
+    enviado = evo.enviadas[-1]["texto"]
+    assert enviado.startswith("Bom dia, Carlos! Conseguiu ver o site? Uma coisa boa: a sua empresa pode")
+    assert "com um ensaio de vocês" in enviado and "Marina" not in enviado
 
 
 @pytest.mark.parametrize("dito, esperado", [("Pedro", "Pedro"), ("pedro.", "Pedro"), ("PEDRO", "Pedro"), ("Pedro Paulo", "Pedro"),
@@ -146,7 +184,8 @@ def test_teste_gratis_entra_no_convite_da_fase_de_gestao_uma_vez():
     fase = lambda **k: bloco_variavel({}, _em(22, 8), 6, True, **k)
     assert "30 dias de teste grátis" in fase(produto="programa_atlas")
     assert "30 dias" not in fase(produto="programa_atlas", teste_citado=True)
-    assert "30 dias" not in fase(produto="axos_relatorios")
+    assert "a empresa pode começar com 30 dias de teste grátis" in fase(produto="axos_relatorios")
+    assert "30 dias" not in fase(produto="axos_relatorios", teste_citado=True)
     assert teste_citado([{"autor": "ia", "texto": APROVADO}])
     assert not teste_citado([{"autor": "lead", "texto": "Tem 30 dias?"}])
 

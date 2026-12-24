@@ -135,12 +135,13 @@ def puxa_assunto(texto: str, produto: str | None = None) -> bool:
     return bool(_PUXA_ASSUNTO.search(limpo) or (citado and citado.search(limpo)))
 
 
-# "O que é o Programa Atlas?": tem resposta pronta no roteiro (Marcos, 22/12/2026).
+# "O que é o Programa Atlas?" e "o que é o Axos Relatórios?": têm resposta pronta no roteiro (Marcos, 22 e 24/12/2026).
+# "Axos Hub" fica de fora: é a empresa, não o produto.
 _PERGUNTA_O_QUE_E = re.compile(
     r"\b(do que|de que|sobre o que) (e que )?se trata\b|\bse trata d[eo] que\b|\bsobre o que\b|\b(pra|para) que serve\b|"
-    r"\bo que (e|eh|seria|faz) ((o|esse|este|um) )?(programa|atlas|isso)\b|"
+    r"\bo que (e|eh|seria|faz) ((o|os|esse|este|um) )?(programa|atlas|axos(?! hub)|relatorios? axos|isso)\b|"
     r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do) (o |esse )?"
-    r"(programa|atlas|isso)))\b")
+    r"(programa|atlas|axos(?! hub)|relatorios? axos|isso)))\b")
 
 
 def pergunta_o_que_e(texto: str) -> bool:

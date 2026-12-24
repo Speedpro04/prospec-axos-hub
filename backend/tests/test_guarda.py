@@ -307,7 +307,7 @@ def test_o_que_e_o_programa_atlas_tem_resposta_pronta():
     base = dict(assunto_puxado=True, nome_perguntado=True, site="https://yachtsatlas.online", site_enviado=False,
                 puxou_agora=True, perguntou_conhece=True, cumprimentou=False, cita=False, o_que_e=True)
     assert "Use a resposta pronta do playbook" in _fase(3, produto="programa_atlas", **base)
-    assert "resposta pronta" not in _fase(3, produto="axos_relatorios", **base)
+    assert "Use a resposta pronta do playbook" in _fase(3, produto="axos_relatorios", **base)
     # chegou perguntando, sem apresentação: apresenta-se e pergunta o nome, como antes
     assert "resposta pronta" not in _fase(0, produto="programa_atlas", **{**base, "nome_perguntado": False})
     # o texto aprovado do roteiro passa pelos guardrails como está
@@ -317,6 +317,24 @@ def test_o_que_e_o_programa_atlas_tem_resposta_pronta():
     assert pronta.startswith("O Programa Atlas foi desenvolvido") and pronta.endswith("concorda?")
     assert problemas(pronta, {"produto": "programa_atlas"}, ja_perguntou_nome=True, respondendo_assunto=True,
                      gestao_liberada=False) == []
+
+
+def test_o_que_e_o_axos_relatorios_tem_resposta_pronta():
+    # Marcos, 24/12/2026: o texto é dele, com o Programa Atlas de base
+    from pathlib import Path
+    from app.agente.guarda import pergunta_o_que_e, problemas
+    for t in ["O que é o Axos Relatórios?", "o que e axos", "me fala do Axos Relatórios", "O que é o Relatórios Axos?",
+              "Do que se trata?", "quero saber sobre o axos"]:
+        assert pergunta_o_que_e(t), t
+    for t in ["O que é a Axos Hub?", "o que é axos hub", "Vou mandar o relatório hoje", "Tem site?",
+              "Fazemos ultrassom e LP"]:
+        assert not pergunta_o_que_e(t), t
+    roteiro = (Path(__file__).parents[2] / "docs/roteiros/axos-relatorios.txt").read_text(encoding="utf-8")
+    pronta = roteiro.split('não conhece)\n"')[1].split('"\n')[0]
+    assert pronta.startswith("O Axos Relatórios foi desenvolvido") and pronta.endswith("modelo moderno, concorda?")
+    assert "banco de dados com criptografia" in pronta and "QR Code" in pronta
+    assert problemas(pronta, {"produto": "axos_relatorios", "roteiro": roteiro}, ja_perguntou_nome=True,
+                     respondendo_assunto=True, gestao_liberada=False) == []
 
 
 def test_nao_comenta_transferencia_com_o_contato():

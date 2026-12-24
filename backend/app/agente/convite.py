@@ -16,7 +16,12 @@ from datetime import datetime, timedelta
 from app.agente.calendario import dia_sem_conversa, hora_falada, proximos_dias_uteis, sugestoes
 
 ESPERA_SEG = 600.0
-PRODUTOS = {"programa_atlas"}  # o Axos Relatórios entra quando o Marcos adaptar o texto para a inspeção
+# O que muda no texto de cada produto (Atlas: Marcos, 22/12/2026; Axos: Marcos, 24/12/2026, com o Atlas de base).
+FALA_DO_PRODUTO = {
+    "programa_atlas": ("a sua Marina", "com a frota de vocês"),
+    "axos_relatorios": ("a sua empresa", "com um ensaio de vocês"),
+}
+PRODUTOS = frozenset(FALA_DO_PRODUTO)
 # A pessoa acabou de conversar: vale o dia todo. Tarde da noite, fica para as 9h do próximo dia útil.
 HORA_INICIO, HORA_FIM, HORA_ADIADA = 7, 21, 9
 RETORNO_DIAS, RETORNO_HORA, RETORNO_FIM = 2, 10, 18
@@ -52,14 +57,15 @@ def horarios(momento: datetime, ocupados: Collection[datetime] = ()) -> str:
 
 
 def texto(nome: str | None, momento: datetime, com_video: bool = True, outro_dia: bool = False,
-          ocupados: Collection[datetime] = ()) -> str:
+          ocupados: Collection[datetime] = (), produto: str = "programa_atlas") -> str:
+    quem, com_o_que = FALA_DO_PRODUTO[produto]
     pergunta = f"onseguiu ver o {'vídeo' if com_video else 'site'}?"
     if outro_dia:
         inicio = f"Bom dia{', ' + nome if nome else ''}! C{pergunta}"
     else:
         inicio = f"{nome}, c{pergunta}" if nome else f"C{pergunta}"
-    return (f"{inicio} Uma coisa boa: a sua Marina pode começar com 30 dias de teste grátis! Eu te mostro como "
-            f"funciona em 15 minutos, com a frota de vocês. Fica melhor {horarios(momento, ocupados)}?")
+    return (f"{inicio} Uma coisa boa: {quem} pode começar com 30 dias de teste grátis! Eu te mostro como "
+            f"funciona em 15 minutos, {com_o_que}. Fica melhor {horarios(momento, ocupados)}?")
 
 
 def dia_do_retorno(momento: datetime, dias: int = RETORNO_DIAS) -> datetime:
@@ -76,12 +82,13 @@ def hora_do_retorno(momento: datetime) -> bool:
 
 
 def texto_retorno(nome: str | None, momento: datetime, com_video: bool, teste_citado: bool,
-                  ocupados: Collection[datetime] = ()) -> str:
+                  ocupados: Collection[datetime] = (), produto: str = "programa_atlas") -> str:
     """O texto do convite. Se a pessoa já ouviu falar do teste grátis, essa parte não se repete."""
+    quem, com_o_que = FALA_DO_PRODUTO[produto]
     cumprimento = "Bom dia" if momento.hour < 12 else "Boa tarde"
-    teste = "" if teste_citado else "Uma coisa boa: a sua Marina pode começar com 30 dias de teste grátis! "
+    teste = "" if teste_citado else f"Uma coisa boa: {quem} pode começar com 30 dias de teste grátis! "
     return (f"{cumprimento}{', ' + nome if nome else ''}! Conseguiu ver o {'vídeo' if com_video else 'site'}? {teste}"
-            f"Eu te mostro como funciona em 15 minutos, com a frota de vocês. "
+            f"Eu te mostro como funciona em 15 minutos, {com_o_que}. "
             f"Fica melhor {horarios(momento, ocupados)}?")
 
 
