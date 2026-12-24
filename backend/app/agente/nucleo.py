@@ -22,7 +22,8 @@ from anthropic import AsyncAnthropic
 
 from app.agente import ferramentas, guarda
 from app.agente.custo import custo_usd, uso_de
-from app.agente.prompt import FALA_GESTAO, FALAS_ENTRADA_SUAVE, bloco_fixo, bloco_variavel, instrucao_abertura
+from app.agente.prompt import (FALA_GESTAO, FALAS_ENTRADA_SUAVE, bloco_fixo, bloco_variavel, frase_da_ligacao,
+                               instrucao_abertura)
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +102,8 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "teste_citado": guarda.teste_citado(historico),
             "quem_e": guarda.pergunta_quem_e(finais),
             "perguntou_ia": guarda.pergunta_se_e_ia(finais),
+            "marcando_sem_saber": guarda.marcando_sem_saber(historico, produto),
+            "disse_ser_ia": guarda.disse_ser_ia(historico),
             "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
         }
     return [
@@ -218,7 +221,8 @@ class Agente:
         # histórico cortado (conversa longa): a pergunta do nome pode ter ficado de fora, mas já foi feita
         ja_perguntou_nome = guarda.perguntou_nome(historico) or ctx.historico_cortado
         # a pessoa acabou de perguntar do assunto: a resposta não volta para "como foi o seu dia?"
-        respondendo = guarda.puxa_assunto(guarda.falas_finais_do_lead(historico), ctx.campanha.get("produto"))
+        produto = ctx.campanha.get("produto")
+        respondendo = guarda.puxa_assunto(guarda.falas_finais_do_lead(historico), produto)
         gestao = gestao_liberada(historico, ctx.historico_cortado) and not retomada(historico)
         system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome, ctx.ocupados,
                          ctx.agendado)
@@ -265,6 +269,11 @@ class Agente:
                     if motivo:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
                                          motivo_parada=motivo, uso=uso_total, custo_usd=custo)
+                    # a instrução da fase falhou em umas 15% das simulações: o código garante a frase, sem outra chamada
+                    marcou = ctx.agendado or any(a.get("ferramenta") == "agendar_call" for a in ctx.acoes)
+                    if not marcou and guarda.marcando_sem_saber(historico, produto):
+                        texto = guarda.com_frase_da_ligacao(
+                            texto, frase_da_ligacao(produto, guarda.disse_ser_ia(historico)), historico, produto)
                 return Resultado(texto or None, ctx.acoes, humano=ctx.humano, encerrado=ctx.encerrado,
                                  uso=uso_total, custo_usd=custo)
 

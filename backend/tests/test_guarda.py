@@ -259,6 +259,52 @@ def test_pergunta_se_e_ia_recebe_so_a_resposta_do_marcos():
         assert "perguntou se você é uma IA" in variavel and "só cordialidade" not in variavel
 
 
+def test_quem_marca_sem_conhecer_ouve_o_que_a_ligacao_mostra():
+    """Marcos (24/12/2026, "Pode incluir"): o Paulo marcou a ligação sem saber o que é o Axos Relatórios."""
+    from datetime import datetime
+    from app.agente.nucleo import _system
+    from app.agente.prompt import RESPOSTA_SOU_IA
+
+    def fase(*falas, produto="axos_relatorios", agendado=None):
+        historico = [{"autor": "ia" if i % 2 == 0 else "lead", "texto": t} for i, t in enumerate(falas)]
+        return _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, 9, 0), historico=historico,
+                       nome_perguntado=True, agendado=agendado)[1]["text"]
+
+    inicio = ["Bom dia! Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?", "Fala com o Paulo", "Prazer, Paulo! Tudo bem por aí?"]
+    sou_ia = RESPOSTA_SOU_IA.format(nome="Marcos")
+    aceitou = fase(*inicio, "Vc é uma IA", sou_ia, "Sim esta")
+    assert '"Nela o Marcos te mostra como o laudo sai pronto ainda no campo."' in aceitou
+    # a fase normal continua lá, para quem não quer marcar agora
+    assert "siga a fase normal, que é: assunto profissional" in aceitou and "{" not in aceitou
+    assert '"Nela eu te mostro como o laudo sai pronto ainda no campo."' in fase(*inicio, "Tudo, quero marcar uma ligação")
+    # sem convite, com o produto já apresentado, na própria pergunta da IA ou com a conversa marcada, a frase não entra
+    assert "Nela" not in fase(*inicio, "Tudo ótimo, e você?")
+    assert "Nela" not in fase(*inicio, "Tudo", "O laudo sai pronto no campo. Você já conhece?", "Não", sou_ia, "Sim, quero marcar")
+    assert "Nela" not in fase(*inicio, "Vc é uma IA")
+    assert "Nela" not in fase(*inicio, "Vc é uma IA", sou_ia, "Obrigado", agendado={"quando": "terça", "canal": "ligacao"})
+    assert "Nela" not in fase(*inicio, "Quero marcar", produto="programa_atlas")  # texto do Atlas espera aprovação
+
+
+def test_oferta_de_horario_sem_a_frase_da_ligacao_e_completada():
+    """A instrução falhou em parte das simulações: o código põe a frase depois da reação curta."""
+    from app.agente import guarda
+    frase = "Nela o Marcos te mostra como o laudo sai pronto ainda no campo."
+
+    def completa(texto, ultima="Sim esta"):
+        return guarda.com_frase_da_ligacao(texto, frase, [{"autor": "ia", "texto": "Tudo bem?"},
+                                                          {"autor": "lead", "texto": ultima}], "axos_relatorios")
+
+    assert completa("Ótimo, Paulo! Que tal segunda, às 10h, ou terça, às 15h?") == (
+        f"Ótimo, Paulo! {frase} Que tal segunda, às 10h, ou terça, às 15h?")
+    assert completa("Terça tem horário às 15h, no dia 29. Fica bom para você?") == (
+        f"Ótimo! {frase} Terça tem horário às 15h, no dia 29. Fica bom para você?")
+    assert completa("Hoje é véspera de Natal. Prefere segunda às 10h?").startswith(f"Ótimo! {frase} Hoje é")
+    for igual in (f"Ótimo! {frase} Prefere segunda às 10h?", "Que bom! Fico à disposição."):
+        assert completa(igual) == igual  # já tem a frase; não oferece horário
+    for hora in ("Terça às 14:30", "Pode ser 14h"):  # quem já disse a hora só ouve a confirmação
+        assert completa("Terça, 29/12, às 14h30. Posso confirmar?", hora) == "Terça, 29/12, às 14h30. Posso confirmar?"
+
+
 def test_cumprimento_que_so_cita_o_produto_fica_na_cordialidade():
     """Marcos (24/12/2026), sobre "Bom dia Axos Relatórios": "Só cordialidade" (a IA já falava do laudo)."""
     from datetime import datetime

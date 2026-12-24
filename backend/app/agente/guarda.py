@@ -121,6 +121,63 @@ def pergunta_se_e_ia(texto: str) -> bool:
     return bool(_PERGUNTA_SE_E_IA.search(_sem_acento(texto or "")))
 
 
+# Quem marca a ligação antes de ouvir falar do produto (Marcos, 24/12/2026): a oferta de horários diz o que ela mostra.
+_CONVITE = re.compile(r"\b(15|quinze) minutos\b|\bligacao\b")
+_QUER_MARCAR = re.compile(r"\b(marc(ar|amos|a|o)|agend(ar|amos|a|o)|ligacao|reuniao|call|me lig(a|ue)|pode(m)? (me )?ligar)\b")
+_FALA_DO_PRODUTO = {"axos_relatorios": re.compile(r"\blaudos?\b"),
+                    "programa_atlas": re.compile(r"\b(receita|embarcac\w+|barcos?|historico|documentacao)\b")}
+
+
+def _alguma_fala(historico: list[dict], regra: re.Pattern) -> bool:
+    return any(m.get("autor") in ("ia", "humano") and regra.search(_sem_acento(m.get("texto") or "")) for m in historico)
+
+
+def convidou_para_conversa(historico: list[dict]) -> bool:
+    """Se o Marcos (IA ou ele mesmo) já convidou para a conversa de 15 minutos."""
+    return _alguma_fala(historico, _CONVITE)
+
+
+def quer_marcar(texto: str) -> bool:
+    """Se o contato fala em marcar ou pede uma ligação."""
+    return bool(_QUER_MARCAR.search(_sem_acento(texto or "")))
+
+
+def falou_do_produto(historico: list[dict], produto: str | None) -> bool:
+    """Se alguma fala do Marcos (IA ou ele mesmo) já disse o que o produto faz, e não só o nome dele."""
+    regra = _FALA_DO_PRODUTO.get(produto or "")
+    return bool(regra) and _alguma_fala(historico, regra)
+
+
+def marcando_sem_saber(historico: list[dict], produto: str | None) -> bool:
+    """Se já houve convite para a conversa, ou a pessoa pediu para marcar, sem ela ter ouvido o que o produto faz."""
+    return ((convidou_para_conversa(historico) or quer_marcar(falas_finais_do_lead(historico)))
+            and not falou_do_produto(historico, produto))
+
+
+def disse_ser_ia(historico: list[dict]) -> bool:
+    return _alguma_fala(historico, re.compile(r"\bsou uma ia\b"))
+
+
+_HORA = re.compile(r"\b\d{1,2}\s?(h|:\d{2})", re.IGNORECASE)
+# a reação curta do começo da resposta: "Ótimo!", "Que bom, Paulo!"
+_REACAO = re.compile(r"^(?:[ÓO]timo|Que bom|Perfeito|Claro|Combinado|Certo|Fechado|Maravilha|Legal|Show|Beleza)\b[^.!?\d]{0,25}[.!]\s+",
+                     re.IGNORECASE)
+
+
+def com_frase_da_ligacao(texto: str, frase: str, historico: list[dict], produto: str | None) -> str:
+    """Põe a frase do que a ligação mostra, depois da reação curta, na oferta de horários que saiu sem ela.
+
+    Fica como está quando não há horário no texto, quando ele já fala do produto ou quando a pessoa já disse a hora.
+    """
+    regra = _FALA_DO_PRODUTO.get(produto or "")
+    if (not frase or not _HORA.search(texto) or (regra and regra.search(_sem_acento(texto)))
+            or _HORA.search(falas_finais_do_lead(historico))):
+        return texto
+    reacao = _REACAO.match(texto)
+    inicio, resto = (reacao.group(0).rstrip(), texto[reacao.end():]) if reacao else ("Ótimo!", texto)
+    return f"{inicio} {frase} {resto}"
+
+
 def perguntou_nome(historico: list[dict]) -> bool:
     """Se o Marcos (IA ou ele mesmo pelo celular) já perguntou o nome nesta conversa."""
     return any(m.get("autor") in ("ia", "humano") and pergunta_nome(m.get("texto") or "") for m in historico)

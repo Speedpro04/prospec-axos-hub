@@ -57,6 +57,16 @@ RESPOSTA_SOU_IA = ("Sim, sou uma IA e estou fazendo os primeiros contatos. Se qu
                    "{nome}. Qual dia fica melhor para você?")
 
 
+# O que a ligação mostra, dito antes dos horários a quem quer marcar sem ter ouvido falar do produto (Marcos, 24/12/2026:
+# o Paulo perguntou se era IA, aceitou a ligação e marcou sem saber do que se tratava). Texto aprovado só para o Axos.
+FRASE_DA_LIGACAO = {"axos_relatorios": "Nela {quem} como o laudo sai pronto ainda no campo."}
+
+
+def frase_da_ligacao(produto: str | None, disse_ser_ia: bool) -> str:
+    """A frase com o Marcos na 3ª pessoa se a IA já disse que é IA; vazia para produto sem texto aprovado."""
+    return FRASE_DA_LIGACAO.get(produto or "", "").format(quem="o Marcos te mostra" if disse_ser_ia else "eu te mostro")
+
+
 def _materiais(midias: list[dict] | None) -> str:
     if not midias:
         return ""
@@ -270,7 +280,8 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
                    retomada: bool = False, teste_citado: bool = False, ocupados: Collection[datetime] = (),
-                   agendado: dict | None = None, quem_e: bool = False, perguntou_ia: bool = False) -> str:
+                   agendado: dict | None = None, quem_e: bool = False, perguntou_ia: bool = False,
+                   marcando_sem_saber: bool = False, disse_ser_ia: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -299,6 +310,16 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                      "mesmo que já tenha dito, e não pergunte o nome dela")
             if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:
                 fase += ". Termine perguntando como ela está"
+        frase = frase_da_ligacao(produto, disse_ser_ia) if marcando_sem_saber else ""
+        if frase:
+            fase = ("a pessoa já foi convidada para a conversa de 15 minutos, ou pediu para marcar, e ainda não ouviu o que o "
+                    f"{NOME_PRODUTO[produto]} faz. Veja em qual destes casos ela está. (1) Aceitou ou quer marcar, mas falta "
+                    "o dia ou a hora: a sua mensagem tem três partes, nesta ordem: uma reação curta (\"Ótimo!\"); a frase "
+                    f'obrigatória "{frase}", como está; e só depois o horário: "Prefere (primeiro horário) ou (segundo '
+                    'horário)?" ou, se ela já disse o dia, o horário livre desse dia. Não pergunte se ela conhece o '
+                    f"{NOME_PRODUTO[produto]}. (2) Já disse o dia e a hora: marque na agenda agora, por ligação (só mude o canal "
+                    "se ela pedir, sem perguntar), e só confirme, sem essa frase. (3) Não quer marcar agora ou falou de "
+                    f"outra coisa: siga a fase normal, que é: {fase}")
         campos.append(("Fase da conversa", fase))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "

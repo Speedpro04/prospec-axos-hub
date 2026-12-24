@@ -179,3 +179,22 @@ async def test_registro_antigo_sem_inicio_tambem_nao_repete(montar):
         "quando": "Segunda-feira, 28/12/2026, às 15h (horário de Brasília)", "canal": "ligacao"})
     assert "já está marcada" in await executar("agendar_call", _pedido("2026-12-28T15:00"), ctx)
     assert avisos == [] and ctx.acoes == []
+
+
+async def test_oferta_de_horario_diz_o_que_a_ligacao_mostra(montar):
+    """Marcos, 24/12/2026: o Paulo marcou sem saber do que se tratava. A frase sai mesmo que o modelo a esqueça."""
+    oferta = "Ótimo, Paulo! Prefere segunda, 28/12, às 10h, ou terça, 29/12, às 15h?"
+    repo, _, claude, at, _ = montar(*(resposta(texto(oferta)) for _ in range(3)))
+    axos = repo.nova_campanha(produto="axos_relatorios", instancia_evolution="axos")
+    falas = [{"autor": "ia", "texto": "Sim, sou uma IA e estou fazendo os primeiros contatos. Se quiser, marco uma ligação "
+                                      "de 15 minutos com o Marcos. Qual dia fica melhor para você?"},
+             {"autor": "lead", "texto": "Sim esta"}]
+    r = await simular(repo, at.agente, "m", axos, {}, falas, TERCA)
+    assert r["texto"] == ("Ótimo, Paulo! Nela o Marcos te mostra como o laudo sai pronto ainda no campo. "
+                          "Prefere segunda, 28/12, às 10h, ou terça, 29/12, às 15h?")
+    # quem já ouviu a frase não ouve de novo
+    falas += [{"autor": "ia", "texto": r["texto"]}, {"autor": "lead", "texto": "Tem outro dia?"}]
+    assert (await simular(repo, at.agente, "m", axos, {}, falas, TERCA))["texto"] == oferta
+    atlas = repo.nova_campanha(produto="programa_atlas", instancia_evolution="atlas2")  # sem texto aprovado
+    assert (await simular(repo, at.agente, "m", atlas, {}, falas[:2], TERCA))["texto"] == oferta
+    assert len(claude.chamadas) == 3
