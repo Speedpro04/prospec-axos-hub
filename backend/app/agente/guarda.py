@@ -162,11 +162,12 @@ def puxa_assunto(texto: str, produto: str | None = None) -> bool:
 
 # "O que é o Programa Atlas?" e "o que é o Axos Relatórios?": têm resposta pronta no roteiro (Marcos, 22 e 24/12/2026).
 # "Axos Hub" fica de fora: é a empresa, não o produto. "O que é a Axos Relatórios?" também vale: é assim que o Marcos se
-# apresenta.
+# apresenta. As duas ordens do nome valem, e até dois artigos seguidos: no teste de 24/12/2026, "Me fale sobre a o
+# Relatório Axos" ficou sem a resposta pronta.
 _PERGUNTA_O_QUE_E = re.compile(
     r"\b(do que|de que|sobre o que) (e que )?se trata\b|\bse trata d[eo] que\b|\bsobre o que\b|\b(pra|para) que serve\b|"
-    r"\bo que (e|eh|seria|faz) ((o|a|os|esse|essa|este|esta|um|uma) )?(programa|atlas|axos(?! hub)|relatorios? axos|isso)\b|"
-    r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do|da) (o |a |esse |essa )?"
+    r"\bo que (e|eh|sao|seria|faz) ((o|a|os|as|esse|essa|este|esta|um|uma) ){0,2}(programa|atlas|axos(?! hub)|relatorios? axos|isso)\b|"
+    r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do|da|dos|das) ((o|a|os|as|esse|essa) ){0,2}"
     r"(programa|atlas|axos(?! hub)|relatorios? axos|isso)))\b")
 
 
@@ -205,7 +206,7 @@ def falas_finais_do_lead(historico: list[dict]) -> str:
 # Ordem do assunto profissional (Marcos, 21/12/2026): primeiro, "você já conhece o Programa Atlas?".
 _PERGUNTA_SE_CONHECE = re.compile(r"\b(conhec\w*|ouv\w* falar|sabe o que (e|seria))\b[^?.!]{0,80}\?")
 # O contato falou o nome do produto: aí não cabe perguntar se ele conhece (o James perguntou "para que serve?").
-_NOME_CITADO = {"programa_atlas": re.compile(r"\batlas\b"), "axos_relatorios": re.compile(r"\baxos\s+relatorios?\b")}
+_NOME_CITADO = {"programa_atlas": re.compile(r"\batlas\b"), "axos_relatorios": re.compile(r"\baxos\s+relatorios?\b|\brelatorios?\s+axos\b")}
 # Cumprimento de novo no meio da conversa: a IA responde pelo nome, com calor, e retoma com calma. Só cumprimento de
 # verdade: "opa" e "e aí" aparecem no meio de respostas ("Opa, tudo ótimo!").
 _CUMPRIMENTO = re.compile(r"^\W*(oi|ola|bom dia|boa tarde|boa noite)\b")
@@ -276,7 +277,7 @@ _SO_CUMPRIMENTO = re.compile(
 # O nome do produto usado para chamar quem está do outro lado: "Bom dia, pessoal da Axos Relatórios", "Oi, Marcos do
 # Programa Atlas". Sai do texto antes de ver se sobrou só o cumprimento.
 _CHAMA_PELO_PRODUTO = re.compile(
-    r"\b((pessoal|equipe|time|gente|turma) )?((do|da|de|o|a) )?(axos( relatorios?| hub)?|(programa )?atlas)\b")
+    r"\b((pessoal|equipe|time|gente|turma) )?((do|da|de|o|a) )?(axos( relatorios?| hub)?|relatorios? axos|(programa )?atlas)\b")
 
 
 def so_cumprimenta(texto: str) -> bool:

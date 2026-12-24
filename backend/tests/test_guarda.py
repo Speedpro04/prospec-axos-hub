@@ -180,6 +180,7 @@ def test_sinais_da_conversa():
     assert not cita_produto([lead("Sou da Marina Prata")], "programa_atlas")
     assert not cita_produto([lead("Faço relatório no Word")], "axos_relatorios")
     assert cita_produto([lead("O que é o Axos Relatórios?")], "axos_relatorios")
+    assert cita_produto([lead("Me fale sobre a o Relatório Axos")], "axos_relatorios")
     assert not site_enviado(hist, "https://yachtsatlas.online")
     assert site_enviado([ia("Dá uma olhada: https://yachtsatlas.online")], "https://yachtsatlas.online")
     assert site_enviado([ia("O site é yachtsatlas.online")], "https://yachtsatlas.online")
@@ -242,7 +243,7 @@ def test_cumprimento_que_so_cita_o_produto_fica_na_cordialidade():
 
     for produto, frases in {
         "axos_relatorios": ["Bom dia Axos Relatórios", "Axos Relatórios, bom dia!", "Oi, Marcos da Axos Relatórios, tudo bem?",
-                            "Boa tarde pessoal da Axos", "Olá Axos Relatórios"],
+                            "Boa tarde pessoal da Axos", "Olá Axos Relatórios", "Bom dia Relatórios Axos"],
         "programa_atlas": ["Bom dia Programa Atlas", "Oi Marcos, do Programa Atlas!", "Boa noite, Atlas"],
     }.items():
         for frase in frases:
@@ -354,7 +355,8 @@ def test_o_que_e_o_axos_relatorios_tem_resposta_pronta():
     from pathlib import Path
     from app.agente.guarda import pergunta_o_que_e, problemas
     for t in ["O que é o Axos Relatórios?", "o que e axos", "me fala do Axos Relatórios", "O que é o Relatórios Axos?",
-              "Do que se trata?", "quero saber sobre o axos", "O que é a Axos Relatórios?", "me fala da Axos Relatórios"]:
+              "Do que se trata?", "quero saber sobre o axos", "O que é a Axos Relatórios?", "me fala da Axos Relatórios",
+              "Me fale sobre a o Relatório Axos", "O que são os Relatórios Axos?", "fale mais dos Relatórios Axos"]:
         assert pergunta_o_que_e(t), t
     for t in ["O que é a Axos Hub?", "o que é axos hub", "Vou mandar o relatório hoje", "Tem site?",
               "Fazemos ultrassom e LP"]:
