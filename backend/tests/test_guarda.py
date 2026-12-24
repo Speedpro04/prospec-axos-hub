@@ -232,6 +232,33 @@ def test_percebe_quando_o_contato_puxa_o_assunto():
     assert assunto_puxado([ia, {"autor": "lead", "texto": "Do que se trata?"}], "programa_atlas")
 
 
+def test_pergunta_se_e_ia_recebe_so_a_resposta_do_marcos():
+    """Marcos (24/12/2026): dizer que sim, que faz os primeiros contatos, e oferecer uma ligação, sem vídeo."""
+    from datetime import datetime
+    from app.agente.guarda import pergunta_se_e_ia
+    from app.agente.nucleo import _system
+    from app.agente.prompt import RESPOSTA_SOU_IA
+    for frase in ["Vc é uma IA ?", "você é um robô?", "É robô?", "Isso é um bot?", "vc não é robô não né?", "É IA?",
+                  "Estou falando com uma pessoa de verdade?", "tô falando com robô?", "Você é humano?", "É uma IA?",
+                  "Oi, é mensagem automática?", "vc é uma inteligência artificial", "Tem alguém aí?", "Marcos é uma pessoa real?",
+                  "vc é uma pessoa ou robô?", "Você é IA"]:
+        assert pergunta_se_e_ia(frase), frase
+    for frase in ["Eu ia te ligar", "vc ia me mandar o site?", "E ia te perguntar o preço", "Queremos usar uma IA nos laudos",
+                  "Quero falar com uma pessoa", "Posso falar com um humano?", "Quem é?", "Você é o Marcos?", "Isso é automático?",
+                  "O laudo sai automático?", "Você é a pessoa responsável?", "Minha sócia é uma pessoa ocupada",
+                  "Aqui é o João Paulo", "Tenho máquina de ultrassom"]:
+        assert not pergunta_se_e_ia(frase), frase
+    fala = RESPOSTA_SOU_IA.format(nome="Marcos")
+    assert fala.startswith("Sim, sou uma IA") and "primeiros contatos" in fala and "ligação" in fala and "vídeo" not in fala
+    ate_aqui = [{"autor": "ia", "texto": "Bom dia! Aqui é o Marcos. Com quem eu falo?"}, {"autor": "lead", "texto": "Vc é uma IA ?"}]
+    for produto in ("axos_relatorios", "programa_atlas"):
+        assert problemas(fala, {"produto": produto}, ja_perguntou_nome=True, respondendo_assunto=True, gestao_liberada=False) == []
+        fixo, variavel = (b["text"] for b in _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, 9, 0),
+                                                     historico=ate_aqui, nome_perguntado=True))
+        assert fala in fixo and "ferramenta de IA" not in fixo
+        assert "perguntou se você é uma IA" in variavel and "só cordialidade" not in variavel
+
+
 def test_cumprimento_que_so_cita_o_produto_fica_na_cordialidade():
     """Marcos (24/12/2026), sobre "Bom dia Axos Relatórios": "Só cordialidade" (a IA já falava do laudo)."""
     from datetime import datetime

@@ -100,6 +100,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "retomada": retomada(historico),
             "teste_citado": guarda.teste_citado(historico),
             "quem_e": guarda.pergunta_quem_e(finais),
+            "perguntou_ia": guarda.pergunta_se_e_ia(finais),
             "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
         }
     return [

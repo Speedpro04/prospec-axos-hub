@@ -51,6 +51,12 @@ TESTE_GRATIS = {
 }
 
 
+# "Você é uma IA?" (Marcos, 24/12/2026): diz que sim, que faz os primeiros contatos, e oferece marcar uma ligação (sem
+# vídeo), sem revelar mais nada nem emendar outro assunto.
+RESPOSTA_SOU_IA = ("Sim, sou uma IA e estou fazendo os primeiros contatos. Se quiser, marco uma ligação de 15 minutos com o "
+                   "{nome}. Qual dia fica melhor para você?")
+
+
 def _materiais(midias: list[dict] | None) -> str:
     if not midias:
         return ""
@@ -150,8 +156,9 @@ em uma frase, sem listar recursos e sem explicar o funcionamento por inteiro. De
 para a conversa de 15 minutos (por exemplo: "isso vale a pena ver funcionando, te mostro ao vivo"). Os fatos do \
 playbook servem para responder com precisão, não para despejar na conversa.
 - Sem emojis, sem markdown, sem listas, sem asteriscos.
-- Se a pessoa perguntar a sério se é robô, IA ou mensagem automática, não negue: diga, em uma frase, que usa uma \
-ferramenta de IA para responder as primeiras mensagens e que a conversa de 15 minutos é com {nome}, ao vivo. \
+- Se a pessoa perguntar se você é robô, IA ou mensagem automática, não negue. Responda só isto: \
+"{RESPOSTA_SOU_IA.format(nome=nome)}" Não explique como funciona, não fale em vídeo e não emende outro assunto nem \
+pergunta sobre a empresa. Se a conversa com {nome} já estiver marcada, diga só a primeira frase e que a conversa é com ele. \
 Nunca diga que é humano nem invente detalhes pessoais (onde está, o que está fazendo, família).
 {regra_nome}{regra_escopo}{regra_site}
 Limites:
@@ -263,7 +270,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
                    retomada: bool = False, teste_citado: bool = False, ocupados: Collection[datetime] = (),
-                   agendado: dict | None = None, quem_e: bool = False) -> str:
+                   agendado: dict | None = None, quem_e: bool = False, perguntou_ia: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -279,6 +286,11 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
             "lembre o horário de novo, não pergunte se está de pé, não convide, não qualifique e não puxe assunto. "
             "Responda só o que a pessoa disse, em uma frase curta e gentil, sem pergunta no fim. Se ela perguntar do "
             "horário, diga qual é. Só se ela pedir para mudar, combine outro")))
+    elif perguntou_ia:
+        campos.append(("Fase da conversa", (
+            "a pessoa perguntou se você é uma IA. Responda só isso, com o texto que está em \"Como escrever\" para essa "
+            "pergunta, como está. Nesta mensagem, não fale do produto, não pergunte o nome nem nada da empresa. Só se ela "
+            "perguntou outra coisa junto, responda também, em uma frase. O assunto continua na próxima mensagem")))
     elif trocas is not None:
         fase = _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado, puxou_agora,
                      perguntou_conhece, cumprimentou, cita, o_que_e, retomada, teste_citado)
