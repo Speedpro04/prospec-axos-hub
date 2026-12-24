@@ -61,13 +61,17 @@ function Balao({ m }: { m: Mensagem }) {
   return (
     <div className={`flex max-w-[85%] flex-col gap-1 sm:max-w-[75%] ${doLead ? "self-start" : "self-end"}`}>
       <div
-        className={`rounded-axos border px-3 py-2 whitespace-pre-wrap [overflow-wrap:anywhere] ${
-          doLead ? "border-borda bg-cartao" : m.autor === "humano" ? "border-ouro bg-navy" : "border-navy bg-navy"
+        className={`rounded-axos border-2 px-3 py-2 text-base font-medium text-balao-texto whitespace-pre-wrap [overflow-wrap:anywhere] ${
+          doLead
+            ? "border-balao-contato bg-balao-contato"
+            : m.autor === "humano"
+              ? "border-ouro bg-balao-agente"
+              : "border-balao-agente bg-balao-agente"
         }`}
       >
         {anexo ? (
           <span className="inline-flex items-center gap-2">
-            <Paperclip size={14} strokeWidth={TRACO} aria-hidden="true" className="shrink-0 text-ouro" />
+            <Paperclip size={14} strokeWidth={TRACO} aria-hidden="true" className="shrink-0" />
             {anexo}
           </span>
         ) : (

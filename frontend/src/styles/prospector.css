@@ -6,8 +6,13 @@
 :root {
   --prospector-bg: #191919;          /* fundo do conteúdo */
   --prospector-surface: #252525;     /* cartões */
-  --prospector-raised: #303030;      /* destaque, item selecionado, balão da IA */
+  --prospector-raised: #303030;      /* destaque, item selecionado */
   --prospector-border: #404040;      /* bordas */
   --prospector-text: #EFEFEF;        /* texto */
   --prospector-text-muted: #A6A6A6;  /* texto secundário */
+
+  /* balões da conversa (Marcos, 24/12/2026) */
+  --prospector-balao-agente: #FFFFFF;   /* IA e Marcos, à direita */
+  --prospector-balao-contato: #98C9F2;  /* contato, à esquerda */
+  --prospector-balao-texto: #252525;    /* grafite, nos dois */
 }

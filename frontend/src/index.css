@@ -21,6 +21,9 @@
   --color-borda: var(--prospector-border);
   --color-texto: var(--prospector-text);
   --color-suave: var(--prospector-text-muted);
+  --color-balao-agente: var(--prospector-balao-agente);
+  --color-balao-contato: var(--prospector-balao-contato);
+  --color-balao-texto: var(--prospector-balao-texto);
 
   /* acentos e estados (base Axos). Vermelho só em ícone, borda e ponto: como texto não passa no AA. */
   --color-ouro: var(--axos-color-gold);
