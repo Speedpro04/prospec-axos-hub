@@ -262,7 +262,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    site_enviado: bool = False, puxou_agora: bool = False, perguntou_conhece: bool = False,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
                    retomada: bool = False, teste_citado: bool = False, ocupados: Collection[datetime] = (),
-                   agendado: dict | None = None) -> str:
+                   agendado: dict | None = None, quem_e: bool = False) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -279,9 +279,14 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
             "Responda só o que a pessoa disse, em uma frase curta e gentil, sem pergunta no fim. Se ela perguntar do "
             "horário, diga qual é. Só se ela pedir para mudar, combine outro")))
     elif trocas is not None:
-        campos.append(("Fase da conversa", _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado,
-                                                 puxou_agora, perguntou_conhece, cumprimentou, cita,
-                                                 o_que_e, retomada, teste_citado)))
+        fase = _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado, puxou_agora,
+                     perguntou_conhece, cumprimentou, cita, o_que_e, retomada, teste_citado)
+        if quem_e and nome_perguntado:  # "quem é?" logo depois da abertura (simulação de 24/12/2026)
+            fase += (f'. A pessoa perguntou quem é você: comece respondendo isso ("Aqui é o Marcos, {apresentacao(produto)}"), '
+                     "mesmo que já tenha dito, e não pergunte o nome dela")
+            if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:
+                fase += ". Termine perguntando como ela está"
+        campos.append(("Fase da conversa", fase))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (

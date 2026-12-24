@@ -114,21 +114,20 @@ async def test_resposta_vazia_depois_da_ferramenta_pede_o_texto_de_novo(montar):
 
 
 def test_trava_so_segura_a_transferencia_que_se_nega():
-    from app.agente.ferramentas import _TRANSFERENCIA_NEGADA
-    import unicodedata
-    limpo = lambda t: unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+    from app.agente.ferramentas import _TRANSFERENCIA_NEGADA, _motivo_limpo as limpo
     for motivo in ["Não aplicável", "Não aplicável: contato pediu o site, o que é permitido. Mensagem segue normal.",
                    "Não aplicável; contato pediu site e está em fluxo normal. (Nota: sem transferência)",
                    "Não é o caso de transferir; apenas registrando sem ação. Ignorar.",
                    "Contato pediu site e demonstra interesse; seguir conversa normalmente.",
                    "Não usar. Apenas registro de qualificação em andamento.", "Não usar", "Não usar, placeholder.", "Não usado", "Não", "NAO_TRANSFERIR",
+                   "Não — apenas conduzindo. Ignorar esta chamada.", "Não – seguir",
                    "Não tenho motivo para transferir; esta chamada não deve ser feita.",
                    "Nenhum. Mensagem de continuidade, não é caso para transferir.", "Nenhum", "N/A", ""]:
         assert _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
     for motivo in ["Pediu preço que o playbook não responde", "Contato quer fechar agora",
                    "A dúvida técnica não se aplica ao playbook; precisa do Marcos",
                    "Contato disse que não é necessária a reunião, quer o preço agora",
-                   "Reclamação sobre cobrança", "Não quer usar o sistema sem falar com uma pessoa",
+                   "Reclamação sobre cobrança", "Não quer usar o sistema sem falar com uma pessoa", "Não-conformidade no laudo, quer reclamar",
                    "Não soube responder a dúvida de integração", "Nenhuma resposta do playbook serve para a dúvida"]:
         assert not _TRANSFERENCIA_NEGADA.search(limpo(motivo)), motivo
 
@@ -493,3 +492,29 @@ async def test_qualificacao_repetida_junta_na_ficha_com_uma_linha_no_painel(mont
     await at.aguardar_pendentes()
     assert repo.leads[lead["id"]]["qualificacao"] == {"inspetores": "6", "laudos por mês": "30"}
     assert len([e for e in repo.eventos if e["tipo"] == "qualificou"]) == 1
+
+
+# --- "quem é?" logo depois da abertura (simulação de 24/12/2026: a pessoa ficava sem resposta) ----------------------
+async def _responde_a_abertura(montar, fala, *respostas):
+    repo, evo, claude, at, camp = montar(*respostas)
+    lead = repo.novo_lead(camp["id"], TESTE, status="abordado")
+    conversa = await repo.obter_ou_criar_conversa(lead["id"])
+    await repo.inserir_mensagem(conversa["id"], "saida", "ia", "Bom dia! Aqui é o Marcos, do Programa Atlas. Com quem eu falo?")
+    await at.receber(recebida(fala, "E1"))
+    await at.aguardar_pendentes()
+    return [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE], repo.conversas[conversa["id"]]["modo"], claude
+
+
+async def test_quem_e_nunca_fica_sem_resposta(montar):
+    insiste = "Aqui é o Marcos, do Programa Atlas. Com quem eu falo?"
+    enviadas, modo, claude = await _responde_a_abertura(montar, "Bom dia, quem é?", resposta(texto(insiste)),
+                                                        resposta(texto(insiste)))
+    assert enviadas == ["Aqui é o Marcos, do Programa Atlas."] and modo == "ia"
+    fase = str(claude.chamadas[0]["system"])
+    assert "A pessoa perguntou quem é você" in fase and "Termine perguntando como ela está" in fase
+
+
+async def test_so_a_pergunta_do_nome_continua_indo_para_o_marcos(montar):
+    enviadas, modo, _ = await _responde_a_abertura(montar, "Oi", resposta(texto("Com quem eu falo?")),
+                                                   resposta(texto("Com quem eu falo?")))
+    assert enviadas == [] and modo == "humano"

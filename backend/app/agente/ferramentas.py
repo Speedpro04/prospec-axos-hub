@@ -29,7 +29,14 @@ _TRANSFERENCIA_NEGADA = re.compile(
     r"|^\W*nao (se )?aplic|\bnenhuma transferencia|\bsem (necessidade de )?transferencia|\bnao[ _]transferir\b"
     r"|^\W*(nao|nenhum)\s*[.;,:]|\bnao (tenho|ha|existe) motivo\b|\bchamada nao deve ser feita\b"
     r"|\bnao precisa (transferir|de transferencia)|\bnao (e |eh )?(o )?caso (de|para) transfer|\bnao (e |eh )?necessari[ao] transf"
-    r"|\bseguir (a )?conversa normalmente|\bapenas registrando\b|\bignorar\W*$")
+    r"|\bseguir (a )?conversa normalmente|\bapenas (registrando|conduzindo)\b|\bignorar\W*$"
+    r"|^\W*(nao|nenhum)\s+-|\bignor\w+ (esta|essa) (chamada|ferramenta|transferencia)\b")
+
+
+def _motivo_limpo(motivo: object) -> str:
+    """Minúsculas, sem acento e com o travessão virando hífen ("Não — apenas conduzindo")."""
+    texto = re.sub(r"[\u2012-\u2015]", "-", str(motivo or ""))
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().lower()
 
 
 def _obj(propriedades: dict) -> dict:
@@ -243,8 +250,7 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
                 "Escreva uma frase curta apresentando o arquivo, sem colar link.")
 
     if nome == "transferir_para_humano":
-        motivo = unicodedata.normalize("NFKD", str(entrada.get("motivo") or "")).encode("ascii", "ignore").decode()
-        if _TRANSFERENCIA_NEGADA.search(motivo.lower()):
+        if _TRANSFERENCIA_NEGADA.search(_motivo_limpo(entrada.get("motivo"))):
             log.warning("Transferência sem motivo real, ignorada: %s", entrada.get("motivo"))
             return ("Nada foi transferido: o próprio motivo diz que não é caso de transferência. Siga a conversa com o "
                     "contato, sem comentar isso com ele, e não chame esta ferramenta sem motivo real.")

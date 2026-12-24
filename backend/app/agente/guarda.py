@@ -81,6 +81,26 @@ def pergunta_nome(texto: str) -> bool:
     return bool(_PERGUNTA_NOME.search(texto or ""))
 
 
+def sem_pergunta_do_nome(texto: str) -> str:
+    """O texto sem a frase que pergunta o nome ("Aqui é o Marcos, da Axos Hub. Com quem eu falo?")."""
+    frases = re.split(r"(?<=[.!?])\s+|\n+", texto.strip())
+    return " ".join(f for f in frases if not pergunta_nome(f)).strip()
+
+
+# "Quem é?", "quem fala?", "é de onde?": muita gente responde assim à primeira mensagem de um número desconhecido.
+# "Quem é o responsável?" fica de fora.
+_PERGUNTA_QUEM_E = re.compile(
+    r"\bquem (e|eh|seria)( (vc|voce|tu|o senhor|a senhora|esse|este|ai))?( mesmo)?\s*([?!.,]|$)|"
+    r"\bquem (e |eh )?(que )?(fala|(ta |esta )?falando|gostaria)\b|\b(vc|voce) (e|eh) quem\b|"
+    r"\bcom quem (eu )?(falo|(estou |to )?falando)\b|\bqual (e )?(o )?seu nome\b|"
+    r"\b(e |eh )?(de|da) onde( (vc|voce))? (e|eh|fala|(ta |esta )?falando)\b|\b(e|eh) (de|da) onde\b")
+
+
+def pergunta_quem_e(texto: str) -> bool:
+    """Se o contato perguntou quem está falando com ele."""
+    return bool(_PERGUNTA_QUEM_E.search(_sem_acento(texto or "")))
+
+
 def perguntou_nome(historico: list[dict]) -> bool:
     """Se o Marcos (IA ou ele mesmo pelo celular) já perguntou o nome nesta conversa."""
     return any(m.get("autor") in ("ia", "humano") and pergunta_nome(m.get("texto") or "") for m in historico)

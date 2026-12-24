@@ -99,6 +99,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "cumprimentou": cumprimentou,
             "retomada": retomada(historico),
             "teste_citado": guarda.teste_citado(historico),
+            "quem_e": guarda.pergunta_quem_e(finais),
             "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
         }
     return [
@@ -187,7 +188,11 @@ class Agente:
         restantes = (guarda.problemas(novo, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao,
                                       quantidades)
                      if novo else ["sem texto"])
-        if restantes:
+        if restantes:  # sobrou só a pergunta do nome: sai sem ela, em vez de deixar a pessoa sem resposta
+            sem_nome = guarda.sem_pergunta_do_nome(novo or texto)
+            if sem_nome and not guarda.problemas(sem_nome, campanha, primeira, ja_perguntou_nome, respondendo_assunto,
+                                                 gestao, quantidades):
+                return sem_nome, None
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
             return None, "guardrail: " + "; ".join(restantes)[:300]
         return novo, None

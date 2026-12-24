@@ -407,3 +407,15 @@ def test_saudacao_da_abertura_sai_do_relogio(hora, minuto, certa):
         assert acertar_saudacao(f"{escrita}! Aqui é o Marcos.", momento) == f"{certa}! Aqui é o Marcos."
     assert acertar_saudacao("Oi, boa noite! Aqui é o Marcos.", momento) == f"Oi, {certa.lower()}! Aqui é o Marcos."
     assert acertar_saudacao("Oi! Com quem eu falo?", momento) == "Oi! Com quem eu falo?"
+
+
+def test_contato_pergunta_quem_e():
+    from app.agente.guarda import pergunta_quem_e, sem_pergunta_do_nome
+    for t in ["Bom dia, quem é?", "Quem é", "quem fala?", "Quem tá falando?", "vc é quem?", "com quem falo?", "Oi, qual seu nome?",
+              "É de onde?", "de onde fala?", "Quem é você?", "quem seria?"]:
+        assert pergunta_quem_e(t), t
+    for t in ["Quem é o responsável não está", "Quem decide é o dono", "Aqui é o Carlos", "Sou de Ubatuba",
+              "Quem emite o laudo sou eu", "Tudo bem e você?"]:
+        assert not pergunta_quem_e(t), t
+    assert sem_pergunta_do_nome("Aqui é o Marcos, da Axos Hub! Tudo bem? Com quem eu falo?") == "Aqui é o Marcos, da Axos Hub! Tudo bem?"
+    assert sem_pergunta_do_nome("Com quem eu falo?") == ""
