@@ -149,7 +149,12 @@ _PRODUTO_CITADO = {
 
 
 def puxa_assunto(texto: str, produto: str | None = None) -> bool:
-    """Se a mensagem do contato pergunta do produto ou do motivo do contato (ou cita o produto)."""
+    """Se a mensagem do contato pergunta do produto ou do motivo do contato (ou cita o produto).
+
+    "Bom dia Axos Relatórios" é só cumprimento: a abertura fica na cordialidade (Marcos, 24/12/2026).
+    """
+    if so_cumprimenta(texto):
+        return False
     limpo = _sem_acento(texto or "")
     citado = _PRODUTO_CITADO.get(produto or "")
     return bool(_PUXA_ASSUNTO.search(limpo) or (citado and citado.search(limpo)))
@@ -225,10 +230,10 @@ def perguntou_se_conhece(historico: list[dict]) -> bool:
 
 
 def cita_produto(historico: list[dict], produto: str | None) -> bool:
-    """Se o contato já escreveu o nome do produto nesta conversa."""
+    """Se o contato já escreveu o nome do produto nesta conversa (o nome dentro de um cumprimento não conta)."""
     regra = _NOME_CITADO.get(produto or "")
     return bool(regra) and any(m.get("autor") == "lead" and regra.search(_sem_acento(m.get("texto") or ""))
-                               for m in historico)
+                               and not so_cumprimenta(m.get("texto") or "") for m in historico)
 
 
 def site_enviado(historico: list[dict], site_url: str | None) -> bool:
@@ -268,9 +273,16 @@ _SO_CUMPRIMENTO = re.compile(
     r"|voce|vc|com|por ai|voltei)\b\W*)+")
 
 
+# O nome do produto usado para chamar quem está do outro lado: "Bom dia, pessoal da Axos Relatórios", "Oi, Marcos do
+# Programa Atlas". Sai do texto antes de ver se sobrou só o cumprimento.
+_CHAMA_PELO_PRODUTO = re.compile(
+    r"\b((pessoal|equipe|time|gente|turma) )?((do|da|de|o|a) )?(axos( relatorios?| hub)?|(programa )?atlas)\b")
+
+
 def so_cumprimenta(texto: str) -> bool:
-    """Se a pessoa só cumprimentou ("Bom dia", "Oi, Marcos, tudo bem?"), sem trazer assunto nenhum."""
-    return cumprimenta(texto) and bool(_SO_CUMPRIMENTO.fullmatch(_sem_acento(texto or "")))
+    """Se a pessoa só cumprimentou ("Bom dia", "Oi, Marcos, tudo bem?", "Bom dia Axos Relatórios"), sem trazer assunto."""
+    limpo = _CHAMA_PELO_PRODUTO.sub(" ", _sem_acento(texto or "")).strip(" ,.!-")
+    return cumprimenta(limpo) and bool(_SO_CUMPRIMENTO.fullmatch(limpo))
 
 
 def pergunta_gestao(texto: str, produto: str | None) -> bool:

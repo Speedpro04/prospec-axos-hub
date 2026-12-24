@@ -231,6 +231,32 @@ def test_percebe_quando_o_contato_puxa_o_assunto():
     assert assunto_puxado([ia, {"autor": "lead", "texto": "Do que se trata?"}], "programa_atlas")
 
 
+def test_cumprimento_que_so_cita_o_produto_fica_na_cordialidade():
+    """Marcos (24/12/2026), sobre "Bom dia Axos Relatórios": "Só cordialidade" (a IA já falava do laudo)."""
+    from datetime import datetime
+    from app.agente.guarda import assunto_puxado, cita_produto, puxa_assunto, so_cumprimenta
+    from app.agente.nucleo import _system
+
+    def lead(texto):
+        return {"autor": "lead", "texto": texto}
+
+    for produto, frases in {
+        "axos_relatorios": ["Bom dia Axos Relatórios", "Axos Relatórios, bom dia!", "Oi, Marcos da Axos Relatórios, tudo bem?",
+                            "Boa tarde pessoal da Axos", "Olá Axos Relatórios"],
+        "programa_atlas": ["Bom dia Programa Atlas", "Oi Marcos, do Programa Atlas!", "Boa noite, Atlas"],
+    }.items():
+        for frase in frases:
+            assert so_cumprimenta(frase) and not puxa_assunto(frase, produto), frase
+            assert not assunto_puxado([lead(frase)], produto) and not cita_produto([lead(frase)], produto), frase
+            fase = _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, 9, 0),
+                           historico=[lead(frase)], nome_perguntado=False)[1]["text"]
+            assert "só cordialidade" in fase and "assunto profissional" not in fase, frase
+    # com pergunta ou assunto junto, continua valendo como assunto puxado
+    for frase in ["Bom dia, o que é a Axos Relatórios?", "Oi, quero saber do Axos Relatórios", "Axos Relatórios?",
+                  "Bom dia Axos Relatórios, como funciona?", "Bom dia, já conheço o Axos Relatórios"]:
+        assert puxa_assunto(frase, "axos_relatorios"), frase
+
+
 def test_percebe_pergunta_de_cordialidade():
     from app.agente.guarda import pergunta_cordialidade
     for frase in ["E aí, como foi o seu dia?", "Tudo bem por aí?", "Como está sendo a sua noite, tranquila?",
