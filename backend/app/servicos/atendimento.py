@@ -53,12 +53,15 @@ def eh_optout(texto: str) -> bool:
     return _normalizar(texto) in PALAVRAS_OPTOUT
 
 
-# "Digitando..." de 2 a 5 segundos (Marcos, 21/12/2026: "no máximo 5 segundos"). Na resposta a um lead ele começa
-# junto com a IA escrevendo, então a espera total fica perto de agrupamento + 5 s.
+# "Digitando..." de 2,5 a 3,5 segundos (era de 2 a 5; Marcos, 24/12/2026: resposta em 7 segundos, mas "não podemos ser de
+# bate pronto": com a espera de 1,5 s, nenhuma resposta sai em menos de 4 s). Na resposta a um lead
+# ele começa junto com a IA escrevendo: se a IA demorar mais do que isso, a mensagem sai assim que ficar pronta.
 DIGITANDO_MS_POR_CARACTERE = 45
-DIGITANDO_MIN_MS = 2000
-DIGITANDO_MAX_MS = 5000
-DIGITANDO_RETOMADA_MS = 1500      # a IA passou dos 5 s: o "digitando..." volta rapidinho antes da mensagem
+DIGITANDO_MIN_MS = 2500
+DIGITANDO_MAX_MS = 3500
+DIGITANDO_PEDIDO_MS = 5000        # cada pedido de "digitando..." à Evolution; repete enquanto a IA escreve
+DIGITANDO_MAX_PEDIDOS = 12        # no máximo 1 minuto, se algo travar
+MAX_DESCARTES = 2                 # respostas seguidas refeitas porque a pessoa escreveu mais
 
 
 _PALAVRAS_DE_EMPRESA = {"marina", "nautica", "nautico", "iate", "clube", "ltda", "me", "eireli", "inspecao",
@@ -82,7 +85,7 @@ def nome_de_pessoa(perfil: str | None) -> str | None:
 
 
 def tempo_digitando_ms(texto: str) -> int:
-    """Quanto tempo o "digitando..." fica antes da mensagem: de 2 a 5 segundos, pelo tamanho, com variação."""
+    """Quanto tempo o "digitando..." fica antes da mensagem: de 2,5 a 3,5 segundos, pelo tamanho, com variação."""
     base = len(texto) * DIGITANDO_MS_POR_CARACTERE * random.uniform(0.85, 1.15)
     return int(min(DIGITANDO_MAX_MS, max(DIGITANDO_MIN_MS, base)))
 
@@ -106,6 +109,7 @@ class Atendimento:
     def __post_init__(self) -> None:
         self._rodando: dict[str, asyncio.Task] = {}  # conversas sendo respondidas por esta cópia
         self._presencas: set[asyncio.Task] = set()   # "digitando..." em andamento (guardadas até terminar)
+        self._descartes: dict[str, int] = {}         # respostas refeitas porque a pessoa escreveu mais
         self._acordar = asyncio.Event()
         self._travas: dict[str, asyncio.Lock] = {}
         self._config: dict | None = None
@@ -190,6 +194,7 @@ class Atendimento:
     # --- webhook ---------------------------------------------------------
     async def receber(self, msg: MensagemRecebida) -> str:
         """Processa uma mensagem do webhook. Devolve o que foi feito (para log e testes)."""
+        chegou = time.time()
         if msg.de_mim and await self.whatsapp.eh_eco(msg):
             return "eco"
 
@@ -256,7 +261,7 @@ class Atendimento:
                               campanha["instancia_evolution"], "fora_do_esperado")
             return "instancia_divergente"
 
-        await self.agendar(conversa["id"])
+        await self.agendar(conversa["id"], chegou)
         return "agendado"
 
     async def _optout_direto(self, lead: dict, conversa: dict, mensagem_id: str) -> None:
@@ -275,11 +280,13 @@ class Atendimento:
         await self.estado.desagendar(AGENDA_CONVITE, conversa_id)
         await self.estado.desagendar(AGENDA_RETORNO, conversa_id)
 
-    async def agendar(self, conversa_id: str) -> None:
-        """A IA responde daqui a `espera_seg`. Mensagem nova do lead empurra o horário (junta as seguidas)."""
+    async def agendar(self, conversa_id: str, chegou: float | None = None) -> None:
+        """A IA responde `espera_seg` depois de a mensagem chegar. Mensagem nova empurra o horário (junta as seguidas)."""
         await self.estado.desagendar(AGENDA_CONVITE, conversa_id)  # a pessoa escreveu: a conversa segue sem o convite
         await self.estado.desagendar(AGENDA_RETORNO, conversa_id)
-        await self.estado.agendar(AGENDA, conversa_id, time.time() + self.espera_seg)
+        # nunca no passado: uma resposta em andamento não pode tirar da agenda a mensagem que acabou de chegar
+        agora_seg = time.time()
+        await self.estado.agendar(AGENDA, conversa_id, max(agora_seg, (chegou or agora_seg) + self.espera_seg))
         self._acordar.set()
 
     async def rodar_sempre(self) -> None:
@@ -484,12 +491,19 @@ class Atendimento:
     async def processar_conversa(self, conversa_id: str) -> None:
         trava = self._travas.setdefault(conversa_id, asyncio.Lock())
         async with trava:
-            pendentes = await self.repo.pendentes(conversa_id)
+            comeco = time.monotonic()
+            # leituras juntas: uma de cada vez, elas somavam mais de 1 s na resposta (Marcos, 24/12/2026: 7 segundos)
+            pendentes, conversa = await asyncio.gather(self.repo.pendentes(conversa_id), self.repo.conversa(conversa_id))
             if not pendentes:
                 return
-            conversa = await self.repo.conversa(conversa_id)
-            lead = await self.repo.lead(conversa["lead_id"])
-            campanha = await self.repo.campanha(lead["campanha_id"])
+            momento = agora(self.fuso)
+            lead, historico, ocupados = await asyncio.gather(
+                self.repo.lead(conversa["lead_id"]),
+                self.repo.historico(conversa_id, self.max_historico, conversa.get("reiniciada_em")),
+                self.repo.horarios_ocupados(momento, conversa["lead_id"]))
+            campanha, midias, agendado = await asyncio.gather(
+                self.repo.campanha(lead["campanha_id"]), self.repo.midias(lead["campanha_id"]),
+                self._agendado(lead, conversa))
             ids = [m["id"] for m in pendentes]
 
             if conversa["modo"] != "ia" or lead["status"] in STATUS_SEM_IA:
@@ -508,44 +522,49 @@ class Atendimento:
                 await self.repo.marcar_processadas(ids)
                 return
 
-            # Como uma pessoa: lê (tracinhos azuis) e já aparece "digitando...", enquanto a IA escreve.
-            marcar_lidas = getattr(self.whatsapp, "marcar_lidas", None)
-            if marcar_lidas:
-                await marcar_lidas(instancia, lead["telefone"],
-                                   [m["evolution_id"] for m in pendentes if m.get("evolution_id")])
-            inicio_digitando = asyncio.get_running_loop().time()
-            self._digitar(instancia, lead["telefone"], DIGITANDO_MAX_MS)
-
-            historico = await self.repo.historico(conversa_id, self.max_historico, conversa.get("reiniciada_em"))
-            midias = await self.repo.midias(campanha["id"])
             ctx = Contexto(repo=self.repo, campanha=campanha, lead=lead, conversa=conversa, avisar=avisar,
                            midias=midias, midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")},
                            historico_cortado=len(historico) >= self.max_historico)
+            ctx.ocupados, ctx.agendado = ocupados, agendado
+
+            # Como uma pessoa: lê (tracinhos azuis) e já aparece "digitando...", enquanto a IA escreve.
+            inicio_digitando = time.monotonic()
+            pronto = self._ler_e_digitar(instancia, lead["telefone"],
+                                         [m["evolution_id"] for m in pendentes if m.get("evolution_id")])
             try:
-                momento = agora(self.fuso)
-                ctx.ocupados = await self.repo.horarios_ocupados(momento, lead["id"])
-                if lead["status"] == "agendado":
-                    ctx.agendado = await self.repo.agendamento(lead["id"], conversa.get("reiniciada_em"))
-                resultado = await self.agente.responder(ctx, historico, momento)
-            except Exception as erro:
-                log.exception("Erro na chamada ao modelo")
-                await self.repo.registrar_evento(lead["id"], "erro", {"etapa": "agente", "erro": str(erro)[:500]})
-                return  # as mensagens ficam pendentes para nova tentativa
+                try:
+                    resultado = await self.agente.responder(ctx, historico, momento)
+                except Exception as erro:
+                    log.exception("Erro na chamada ao modelo")
+                    await self.repo.registrar_evento(lead["id"], "erro", {"etapa": "agente", "erro": str(erro)[:500]})
+                    return  # as mensagens ficam pendentes para nova tentativa
+                ia_pronta = time.monotonic()
 
-            await self.repo.registrar_uso(conversa_id, self.agente_modelo, resultado.uso, resultado.custo_usd)
-            await self.repo.marcar_processadas(ids)
+                _, agora_pendentes = await asyncio.gather(
+                    self.repo.registrar_uso(conversa_id, self.agente_modelo, resultado.uso, resultado.custo_usd),
+                    self.repo.pendentes(conversa_id))
+                if self._escreveu_mais(conversa_id, ids, agora_pendentes, resultado):
+                    log.info("O contato escreveu de novo enquanto a IA respondia: a resposta sai com tudo junto")
+                    return  # nada foi enviado nem marcado: a agenda da mensagem nova responde todas
+                await self.repo.marcar_processadas(ids)
 
-            if resultado.motivo_parada:
-                await self.repo.atualizar_conversa(conversa_id, modo="humano")
-                await self.repo.registrar_evento(lead["id"], "handoff", {"motivo": resultado.motivo_parada})
-                await avisar(f"A IA parou ({resultado.motivo_parada}) na conversa com {lead['telefone']}. "
-                             "Ela está com você agora.")
-                return
+                if resultado.motivo_parada:
+                    await self.repo.atualizar_conversa(conversa_id, modo="humano")
+                    await self.repo.registrar_evento(lead["id"], "handoff", {"motivo": resultado.motivo_parada})
+                    await avisar(f"A IA parou ({resultado.motivo_parada}) na conversa com {lead['telefone']}. "
+                                 "Ela está com você agora.")
+                    return
+                if resultado.texto:
+                    await self._completar_digitacao(resultado.texto, inicio_digitando)
+            finally:
+                pronto.set()
 
             if resultado.texto:
-                await self._completar_digitacao(instancia, lead["telefone"], resultado.texto, inicio_digitando)
                 if not await self.enviar(campanha, lead, conversa, resultado.texto, autor="ia", digitando_ms=0):
                     return  # o texto não saiu: o arquivo também não vai
+                log.info("Resposta enviada: leitura %.1fs, IA %.1fs, total %.1fs depois da espera de %.1fs",
+                         inicio_digitando - comeco, ia_pronta - inicio_digitando, time.monotonic() - comeco,
+                         self.espera_seg)
                 await self.repo.atualizar_conversa(conversa_id, respostas_ia=conversa["respostas_ia"] + 1)
                 await self._agendar_convite(campanha, lead, ctx, historico, resultado.texto)
                 await self._agendar_retorno(campanha, lead, ctx, historico)
@@ -553,25 +572,65 @@ class Atendimento:
                 await asyncio.sleep(random.uniform(1.0, 2.5))
                 await self.enviar_midia(campanha, lead, conversa, midia)
 
-    def _digitar(self, instancia: str, telefone: str, duracao_ms: int) -> None:
-        """Mostra "digitando..." no celular do contato em segundo plano (a Evolution segura a chamada)."""
-        presenca = getattr(self.whatsapp, "presenca", None)
-        if presenca is None:
-            return
-        tarefa = asyncio.create_task(presenca(instancia, telefone, "composing", duracao_ms))
-        self._presencas.add(tarefa)
-        tarefa.add_done_callback(self._presencas.discard)
+    async def _agendado(self, lead: dict, conversa: dict) -> dict | None:
+        if lead["status"] != "agendado":
+            return None
+        return await self.repo.agendamento(lead["id"], conversa.get("reiniciada_em"))
 
-    async def _completar_digitacao(self, instancia: str, telefone: str, texto: str, inicio: float) -> None:
-        """A mensagem sai quando o "digitando..." completou o tempo do tamanho dela (de 2 a 5 segundos)."""
-        decorrido = asyncio.get_running_loop().time() - inicio
-        alvo = tempo_digitando_ms(texto) / 1000
-        if decorrido < alvo:
-            await asyncio.sleep(alvo - decorrido)
-        elif decorrido > DIGITANDO_MAX_MS / 1000:
+    def _escreveu_mais(self, conversa_id: str, ids: list[str], pendentes: list[dict], resultado) -> bool:
+        """Se chegou mensagem nova enquanto a IA escrevia: a resposta pronta é descartada e a próxima responde tudo.
+
+        É o que permite esperar só 1,5 s antes de responder quem escreve em pedaços. Não descarta se a IA já usou uma
+        ferramenta (o que ela registrou ou agendou está feito) nem mais de duas vezes seguidas (a pessoa não para de
+        escrever e ficaria sem resposta).
+        """
+        chegou_mais = any(m["id"] not in ids for m in pendentes)
+        vezes = self._descartes.get(conversa_id, 0)
+        if chegou_mais and vezes < MAX_DESCARTES and not resultado.acoes and not resultado.motivo_parada:
+            self._descartes[conversa_id] = vezes + 1
+            return True
+        self._descartes.pop(conversa_id, None)
+        return False
+
+    def _ler_e_digitar(self, instancia: str, telefone: str, ids: list[str]) -> asyncio.Event:
+        """Em segundo plano: tracinhos azuis e "digitando..." até a mensagem ficar pronta (o evento devolvido).
+
+        A Evolution segura cada pedido de presença pelo tempo pedido; se a IA demorar mais, o pedido se repete.
+        """
+        pronto = asyncio.Event()
+
+        async def mostrar() -> None:
+            marcar_lidas = getattr(self.whatsapp, "marcar_lidas", None)
+            if marcar_lidas:
+                await marcar_lidas(instancia, telefone, ids)
             presenca = getattr(self.whatsapp, "presenca", None)
-            if presenca is not None:
-                await presenca(instancia, telefone, "composing", DIGITANDO_RETOMADA_MS)
+            if presenca is None:
+                return
+            for _ in range(DIGITANDO_MAX_PEDIDOS):
+                if pronto.is_set():
+                    return
+                fim = time.monotonic() + DIGITANDO_PEDIDO_MS / 1000
+                await presenca(instancia, telefone, "composing", DIGITANDO_PEDIDO_MS)
+                try:
+                    await asyncio.wait_for(pronto.wait(), timeout=max(0.0, fim - time.monotonic()))
+                except TimeoutError:
+                    pass
+
+        tarefa = asyncio.create_task(mostrar())
+        self._presencas.add(tarefa)  # guardada até terminar
+        tarefa.add_done_callback(self._presenca_terminou)
+        return pronto
+
+    def _presenca_terminou(self, tarefa: asyncio.Task) -> None:
+        self._presencas.discard(tarefa)
+        if not tarefa.cancelled() and tarefa.exception() is not None:  # nunca atrapalha a resposta
+            log.warning("O \"digitando...\" falhou: %s", type(tarefa.exception()).__name__)
+
+    async def _completar_digitacao(self, texto: str, inicio: float) -> None:
+        """A mensagem sai quando o "digitando..." completou o tempo do tamanho dela (de 2,5 a 3,5 segundos)."""
+        falta = tempo_digitando_ms(texto) / 1000 - (time.monotonic() - inicio)
+        if falta > 0:
+            await asyncio.sleep(falta)
 
     @property
     def agente_modelo(self) -> str:

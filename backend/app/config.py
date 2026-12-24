@@ -50,7 +50,7 @@ class Config(BaseSettings):
 
     # Comportamento
     worker_ativo: bool = False
-    espera_agrupamento_seg: float = 3.0  # junta mensagens seguidas do lead (Marcos, 21/12/2026: resposta rápida)
+    espera_agrupamento_seg: float = 1.5  # junta mensagens seguidas do lead (Marcos, 24/12/2026: resposta em 7 s)
     max_historico: int = 30
     max_voltas_ferramenta: int = 4
     max_respostas_ia: int = 20

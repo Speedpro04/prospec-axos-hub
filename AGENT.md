@@ -94,7 +94,7 @@ O agente **não** tem ferramenta de enviar mensagem: o texto final da resposta �
 
 1. O webhook recebe a mensagem e a grava em `mensagens` (idempotente pelo `evolution_id`). Contato no endereçamento novo do WhatsApp (LID, `...@lid`): o número vem de `remoteJidAlt`.
 2. Se a conversa está em `humano` ou `pausada`, ou se o telefone está em opt-out: **para aqui**.
-3. Espera 3 s para agrupar mensagens seguidas do lead (era 8 s; Marcos, 21/12/2026: "ta demorando muito pra responder"). A agenda fica no Redis: reiniciar o backend não perde a resposta.
+3. Espera 1,5 s, contados da chegada da mensagem, para agrupar mensagens seguidas do lead (era 8 s, depois 3 s; Marcos, 24/12/2026: resposta em 7 segundos). Se a pessoa escrever de novo enquanto a IA responde, a resposta pronta é descartada e sai uma só com tudo junto (no máximo duas vezes seguidas, e nunca se a IA já usou uma ferramenta). A agenda fica no Redis: reiniciar o backend não perde a resposta.
    Logo depois, marca as mensagens como lidas (tracinhos azuis) e já mostra "digitando..." no celular do contato, enquanto a IA escreve.
 4. Monta a requisição:
    - `tools` = lista fixa da seção 4 e `system` = regras fixas (seção 2) + playbook da campanha → **cache** (breakpoint no fim desse bloco);
@@ -102,7 +102,7 @@ O agente **não** tem ferramenta de enviar mensagem: o texto final da resposta �
    - histórico da conversa (no máximo as últimas 30 mensagens), só a partir do recomeço quando o Marcos usou "Recomeçar com a IA" no painel (`conversas.reiniciada_em`).
 5. Roda o loop: enquanto `stop_reason == "tool_use"`, executa as ferramentas e devolve os `tool_result`, com teto de 4 voltas.
 6. Confere o `stop_reason` (`refusal` → handoff; `max_tokens` → handoff e log).
-7. Envia o texto quando o "digitando..." completou de 2 a 5 s, contados desde que a IA começou a escrever (45 ms por caractere, com variação; Marcos, 21/12/2026: "no maximo 5 segundos"). Se a IA passar de 5 s, o "digitando..." volta por 1,5 s antes da mensagem. Na Evolution: presença `unavailable` e logo depois `composing`, para o número (não para o LID). Foi a combinação que fez o "digitando..." aparecer no celular no teste ao vivo de 21/12/2026. Áudio usa `recording`. A resposta chega cerca de 6 a 9 s depois da última mensagem do contato (antes, cerca de 27 s).
+7. Envia o texto quando o "digitando..." completou de 2,5 a 3,5 s, contados desde que a IA começou a escrever (45 ms por caractere, com variação; era de 2 a 5 s até 24/12/2026). Se a IA demorar mais, o "digitando..." se repete e a mensagem sai assim que fica pronta. Na Evolution: presença `unavailable` e logo depois `composing`, para o número (não para o LID). Foi a combinação que fez o "digitando..." aparecer no celular no teste ao vivo de 21/12/2026. Áudio usa `recording`. A resposta chega cerca de 6 a 9 s depois da última mensagem do contato (antes, cerca de 27 s).
 8. Grava a mensagem enviada, o uso de tokens (`uso_ia`) e os eventos.
 
 ## 6. Primeira mensagem (outbound)

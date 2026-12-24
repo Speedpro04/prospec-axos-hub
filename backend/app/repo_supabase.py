@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime
 
+import httpx
 from postgrest.exceptions import APIError
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 from app.repo import CONFIG_PADRAO, GARIMPO_PADRAO, garimpo_padrao, ocupados_dos_eventos
 
@@ -38,7 +39,10 @@ class RepoSupabase:
     def __init__(self, url: str, chave_secreta: str) -> None:
         if not url or not chave_secreta:
             raise RuntimeError("SUPABASE_URL e SUPABASE_SECRET_KEY precisam estar no ambiente.")
-        self._db: Client = create_client(url, chave_secreta)
+        # HTTP/1.1 de propósito: com o HTTP/2 padrão da biblioteca, consultas ao mesmo tempo (threads) falham às vezes
+        # com ReadError (medido em 24/12/2026: 5 de 60; no HTTP/1.1, nenhuma).
+        http = httpx.Client(http2=False, follow_redirects=True, timeout=httpx.Timeout(120.0, connect=15.0))
+        self._db: Client = create_client(url, chave_secreta, ClientOptions(httpx_client=http))
 
     async def _rodar(self, fn):
         return await asyncio.to_thread(fn)
