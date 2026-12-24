@@ -177,9 +177,9 @@ Limites:
 </playbook>
 ```
 
-## 11. Áudio com a voz do Marcos (especificado, ainda não construído)
+## 11. Áudio com a voz do Marcos (em espera desde 24/12/2026: especificado, não construído)
 
-Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos Hub)", do Marcos, lido em 19/12/2026. **Quando entra**: a decidir. Hoje o backend só troca o áudio recebido pelo texto "[o contato enviou um áudio]".
+Fonte: PDF "Especificação Técnica: Agentes Prospectores com ElevenLabs (Axos Hub)", do Marcos, lido em 19/12/2026. **Quando entra**: em espera (Marcos, 24/12/2026: a conversa por texto está boa assim). Hoje o backend só troca o áudio recebido pelo texto "[o contato enviou um áudio]".
 
 **Regra de canal**: responde em áudio **só quando o lead mandou áudio**. Mensagem escrita recebe resposta escrita, e a primeira abordagem continua por texto.
 

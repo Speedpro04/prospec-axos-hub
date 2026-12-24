@@ -68,7 +68,7 @@ Cada produto vira uma **campanha** no sistema, com público, roteiro e objetivo 
 - **Garimpo** (adiantado em 20/12/2026; fonte CNPJ em 21/12/2026): busca diária de empresas, um estado por dia em rodízio, para cada produto. Cada produto escolhe a fonte: o **cadastro de CNPJ da Receita Federal** (dados abertos, sem custo por busca; padrão) ou o **Google Maps** pela API oficial do Google Places. A IA filtra o perfil, o backend confere o WhatsApp e quem passa entra em Leads como `novo`, para o Marcos revisar. Nada é enviado pelo garimpo. Detalhes em `AGENT.md`, seção 12, e `PAINEL.md`, seção 4.7.
 
 ### Fora (por enquanto)
-- Áudio (transcrição e resposta com a voz clonada do Marcos pelo ElevenLabs). Já especificado em `AGENT.md`, seção 11; quando entra está em aberto. Os áudios de `C:\audio-prospecção` ficam para depois.
+- Áudio (transcrição e resposta com a voz clonada do Marcos pelo ElevenLabs). Já especificado em `AGENT.md`, seção 11; em espera desde 24/12/2026. Os áudios de `C:\audio-prospecção` ficam para depois.
 - WhatsApp Cloud API oficial. A camada de provider já nasce trocável, mas só a Evolution é implementada.
 - Multiusuário e equipe de vendas: só o Marcos no MVP.
 - Cobrança e pagamento dentro da conversa.
@@ -185,5 +185,5 @@ Evolution API  ──webhook──>  backend (FastAPI, EasyPanel)
 - [x] Oferta do Programa Atlas: **R$ 897/mês** (19/12/2026).
 - [x] Oferta do Axos Relatórios: **R$ 147 a R$ 997/mês** (19/12/2026). O roteiro ganhou os recursos do produto.
 - [ ] O agente pode citar os preços ou continua deixando os valores para o Marcos?
-- [ ] Quando entra o áudio com a voz do Marcos, e qual serviço transcreve os áudios recebidos?
+- [ ] Áudio com a voz do Marcos: em espera desde 24/12/2026. Se voltar, qual serviço transcreve os áudios recebidos?
 - [ ] Fonte inicial de leads: qual planilha?
