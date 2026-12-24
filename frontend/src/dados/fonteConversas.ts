@@ -14,6 +14,7 @@ interface LinhaConversa {
   modo: ResumoConversa["modo"];
   ultima_mensagem_em: string | null;
   ultima_entrada_em: string | null;
+  reiniciada_em: string | null;
   leads: LinhaLead | LinhaLead[] | null;
   mensagens: UltimaMensagem[] | null;
 }
@@ -36,7 +37,7 @@ export async function carregarConversasSupabase(): Promise<ResumoConversa[]> {
   const linhas = await todas<LinhaConversa>((de, ate) =>
     supabase
       .from("conversas")
-      .select(`id, modo, ultima_mensagem_em, ultima_entrada_em, leads(${CAMPOS_LEAD}), mensagens(texto, autor, direcao, criado_em, processada)`)
+      .select(`id, modo, ultima_mensagem_em, ultima_entrada_em, reiniciada_em, leads(${CAMPOS_LEAD}), mensagens(texto, autor, direcao, criado_em, processada)`)
       .order("criado_em", { referencedTable: "mensagens", ascending: false })
       .limit(1, { referencedTable: "mensagens" })
       .order("ultima_mensagem_em", { ascending: false, nullsFirst: false })
@@ -51,6 +52,7 @@ export async function carregarConversasSupabase(): Promise<ResumoConversa[]> {
         modo: c.modo,
         ultima_mensagem_em: c.ultima_mensagem_em,
         ultima_entrada_em: c.ultima_entrada_em,
+        reiniciada_em: c.reiniciada_em,
         lead: normalizarLead(lead),
         ultima: c.mensagens?.[0] ?? null,
       },

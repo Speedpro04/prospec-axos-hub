@@ -1,9 +1,10 @@
-import { ArrowLeft, Ellipsis, ExternalLink, Flag, PanelRight, Paperclip, Send } from "lucide-react";
+import { ArrowLeft, Ellipsis, ExternalLink, Flag, History, PanelRight, Paperclip, Send } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Botao } from "../../componentes/ui/Botao";
 import { ErroCarga, Esqueleto } from "../../componentes/ui/Estados";
 import {
   anexoDe,
+  conversaAtual,
   etapaDe,
   iaDigitando,
   itensDoChat,
@@ -99,15 +100,29 @@ function LinhaEvento({ item }: { item: Extract<ItemChat, { tipo: "evento" }> }) 
   );
 }
 
-function Mensagens({ detalhe, digitando }: { detalhe: DetalheConversa; digitando: boolean }) {
-  const itens = itensDoChat(detalhe);
+function Mensagens({ detalhe, digitando, reiniciadaEm }: { detalhe: DetalheConversa; digitando: boolean; reiniciadaEm: string | null }) {
+  // Recomeçada: a tela fica limpa e a conversa de antes só abre no botão (Marcos, 24/12/2026)
+  const [verAnterior, setVerAnterior] = useState(false);
+  const { atual, anteriores } = conversaAtual(detalhe, reiniciadaEm);
+  const atuais = itensDoChat(atual);
+  const itens = verAnterior ? itensDoChat(detalhe) : atuais;
   const fim = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     fim.current?.scrollIntoView({ block: "end" });
-  }, [itens.length, digitando]);
+  }, [atuais.length, digitando]); // abrir a conversa anterior não rola a tela
 
   return (
     <div className="flex flex-col gap-3 px-4 py-4">
+      {anteriores > 0 && (
+        <Botao
+          className="self-center"
+          aria-expanded={verAnterior}
+          onClick={() => setVerAnterior((v) => !v)}
+          icone={<History size={16} strokeWidth={TRACO} aria-hidden="true" />}
+        >
+          {verAnterior ? "Ocultar conversa anterior" : `Ver conversa anterior (${anteriores} ${anteriores === 1 ? "mensagem" : "mensagens"})`}
+        </Botao>
+      )}
       {itens.length === 0 && <p className="m-0 self-center text-sm text-suave">Nenhuma mensagem nesta conversa ainda.</p>}
       {itens.map((item) =>
         item.tipo === "dia" ? (
@@ -190,8 +205,8 @@ function Menu({ conversa, acoes, ocupado }: { conversa: ResumoConversa; acoes: A
           ) : confirmar === "recomecar" ? (
             <div className="flex flex-col gap-2 p-2">
               <p className="m-0 text-sm">
-                Recomeçar com a IA? Ela esquece esta conversa e começa do zero, perguntando o nome. Nada é apagado: as
-                mensagens continuam aqui. Se havia call agendada, ela sai da agenda.
+                Recomeçar com a IA? Ela esquece esta conversa e começa do zero, perguntando o nome. A tela fica limpa,
+                mas nada é apagado: as mensagens ficam em “Ver conversa anterior”. Se havia call agendada, ela sai da agenda.
               </p>
               <div className="flex gap-2">
                 <Botao variante="principal" className="grow" onClick={fazer(acoes.recomecar)}>
@@ -380,7 +395,12 @@ export function Chat({ conversa, detalhe, erroDetalhe, recarregarDetalhe, acoes,
             <Esqueleto className="h-12 w-3/5" />
           </div>
         ) : (
-          <Mensagens detalhe={detalhe} digitando={iaDigitando(conversa)} />
+          <Mensagens
+            key={`${conversa.id} ${conversa.reiniciada_em ?? ""}`}
+            detalhe={detalhe}
+            digitando={iaDigitando(conversa)}
+            reiniciadaEm={conversa.reiniciada_em}
+          />
         )}
       </div>
 

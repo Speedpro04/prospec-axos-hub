@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   contarEtapas,
+  conversaAtual,
   etapaDe,
   filtrar,
   iaDigitando,
   itensDoChat,
   textoEvento,
+  ultimaAtual,
   type Evento,
   type Filtro,
   type ResumoConversa,
@@ -18,6 +20,7 @@ function conversa(id: string, status: StatusLead, extra: Partial<ResumoConversa>
     modo: "ia",
     ultima_mensagem_em: "2026-12-20T12:00:00Z",
     ultima_entrada_em: null,
+    reiniciada_em: null,
     ultima: null,
     ...extra,
     lead: {
@@ -99,6 +102,36 @@ describe("eventos", () => {
     });
     // 23:30 UTC de 19/12 ainda é dia 19 em São Paulo; 03:30 UTC de 20/12 é 00:30 do dia 20
     expect(itens.map((i) => (i.tipo === "dia" ? i.dia : i.tipo))).toEqual(["2026-12-19", "mensagem", "2026-12-20", "mensagem", "evento"]);
+  });
+});
+
+describe("conversa recomeçada", () => {
+  const msg = (id: string, criado_em: string) => ({ id, direcao: "entrada" as const, autor: "lead" as const, texto: id, criado_em, processada: true });
+  const detalhe = {
+    mensagens: [msg("antiga", "2026-12-24T10:37:16Z"), msg("nova", "2026-12-24T11:53:00Z")],
+    eventos: [
+      ev("handoff", { motivo: "quer assinar" }, "2026-12-24T10:37:23Z"),
+      ev("recomecada_ia", {}, "2026-12-24T11:39:06Z"),
+      ev("recomecada_ia", {}, "2026-12-24T11:52:30.200Z"),
+    ],
+  };
+
+  it("mostra só o que veio depois do último recomeço e conta as mensagens de antes", () => {
+    const { atual, anteriores } = conversaAtual(detalhe, "2026-12-24T11:52:30.123456+00:00");
+    expect(atual.mensagens.map((m) => m.id)).toEqual(["nova"]);
+    expect(atual.eventos.map((e) => e.criado_em)).toEqual(["2026-12-24T11:52:30.200Z"]);
+    expect(anteriores).toBe(1);
+  });
+
+  it("sem recomeço, mostra tudo", () => {
+    expect(conversaAtual(detalhe, null)).toEqual({ atual: detalhe, anteriores: 0 });
+  });
+
+  it("a lista não mostra a última mensagem de antes do recomeço", () => {
+    const ultima = { ...msg("antiga", "2026-12-24T10:37:16Z") };
+    expect(ultimaAtual({ ultima, reiniciada_em: "2026-12-24T11:52:30Z" })).toBeNull();
+    expect(ultimaAtual({ ultima, reiniciada_em: "2026-12-24T10:00:00Z" })).toBe(ultima);
+    expect(ultimaAtual({ ultima, reiniciada_em: null })).toBe(ultima);
   });
 });
 

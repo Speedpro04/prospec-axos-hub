@@ -105,6 +105,8 @@ export interface ResumoConversa {
   modo: Modo;
   ultima_mensagem_em: string | null;
   ultima_entrada_em: string | null;
+  /** hora do último "Recomeçar com a IA"; a tela mostra só o que veio depois */
+  reiniciada_em: string | null;
   lead: LeadDaConversa;
   ultima: UltimaMensagem | null;
 }
@@ -138,6 +140,21 @@ export interface Evento {
 export interface DetalheConversa {
   mensagens: Mensagem[];
   eventos: Evento[];
+}
+
+/** O que veio depois do recomeço, a mesma parte que a IA lê. O resto não é apagado: fica no "Ver conversa anterior". */
+const depoisDoRecomeco = (quando: string, reiniciadaEm: string | null) =>
+  !reiniciadaEm || Date.parse(quando) >= Date.parse(reiniciadaEm);
+
+export function conversaAtual(detalhe: DetalheConversa, reiniciadaEm: string | null): { atual: DetalheConversa; anteriores: number } {
+  const mensagens = detalhe.mensagens.filter((m) => depoisDoRecomeco(m.criado_em, reiniciadaEm));
+  const eventos = detalhe.eventos.filter((e) => depoisDoRecomeco(e.criado_em, reiniciadaEm));
+  return { atual: { mensagens, eventos }, anteriores: detalhe.mensagens.length - mensagens.length };
+}
+
+/** A última mensagem para a lista: a de antes do recomeço não conta. */
+export function ultimaAtual(c: Pick<ResumoConversa, "ultima" | "reiniciada_em">): UltimaMensagem | null {
+  return c.ultima && depoisDoRecomeco(c.ultima.criado_em, c.reiniciada_em) ? c.ultima : null;
 }
 
 /** A IA vai responder: a última mensagem é do lead, ainda não processada, e a conversa está com a IA. */

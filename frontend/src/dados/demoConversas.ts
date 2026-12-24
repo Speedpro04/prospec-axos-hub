@@ -256,6 +256,7 @@ function montar(): Registro[] {
         modo: r.modo,
         ultima_mensagem_em: ultima?.criado_em ?? null,
         ultima_entrada_em: entradas[entradas.length - 1]?.criado_em ?? null,
+        reiniciada_em: null,
         lead,
         ultima: ultima ?? null,
       },
@@ -335,6 +336,7 @@ export const acoesDemo = {
       throw new Error("A IA não conversa com quem saiu da prospecção (opt-out ou perdido).");
     }
     if (r.resumo.lead.status === "agendado") r.resumo.lead.status = "respondeu";
+    r.resumo.reiniciada_em = new Date().toISOString();
     evento(r, "recomecada_ia", { modo_anterior: r.resumo.modo });
     mudarModo(r, "ia");
   },

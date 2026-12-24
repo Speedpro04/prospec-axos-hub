@@ -8,6 +8,7 @@ import {
   etapaDe,
   iaDigitando,
   nomeDoLead,
+  ultimaAtual,
   type Aba,
   type Filtro,
   type FiltroEtapa,
@@ -47,8 +48,8 @@ interface Props {
 
 function trecho(c: ResumoConversa): string {
   if (iaDigitando(c)) return "IA digitando…";
-  const u = c.ultima;
-  if (!u) return "Sem mensagens ainda";
+  const u = ultimaAtual(c);
+  if (!u) return c.ultima ? "Recomeçada, sem mensagens ainda" : "Sem mensagens ainda";
   const quem = u.autor === "ia" ? "IA: " : u.autor === "humano" ? "Você: " : "";
   return quem + (anexoDe(u.texto) ?? u.texto);
 }

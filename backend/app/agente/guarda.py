@@ -82,7 +82,7 @@ def pergunta_nome(texto: str) -> bool:
 
 
 def sem_pergunta_do_nome(texto: str) -> str:
-    """O texto sem a frase que pergunta o nome ("Aqui é o Marcos, da Axos Hub. Com quem eu falo?")."""
+    """O texto sem a frase que pergunta o nome ("Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?")."""
     frases = re.split(r"(?<=[.!?])\s+|\n+", texto.strip())
     return " ".join(f for f in frases if not pergunta_nome(f)).strip()
 
@@ -156,11 +156,12 @@ def puxa_assunto(texto: str, produto: str | None = None) -> bool:
 
 
 # "O que é o Programa Atlas?" e "o que é o Axos Relatórios?": têm resposta pronta no roteiro (Marcos, 22 e 24/12/2026).
-# "Axos Hub" fica de fora: é a empresa, não o produto.
+# "Axos Hub" fica de fora: é a empresa, não o produto. "O que é a Axos Relatórios?" também vale: é assim que o Marcos se
+# apresenta.
 _PERGUNTA_O_QUE_E = re.compile(
     r"\b(do que|de que|sobre o que) (e que )?se trata\b|\bse trata d[eo] que\b|\bsobre o que\b|\b(pra|para) que serve\b|"
-    r"\bo que (e|eh|seria|faz) ((o|os|esse|este|um) )?(programa|atlas|axos(?! hub)|relatorios? axos|isso)\b|"
-    r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do) (o |esse )?"
+    r"\bo que (e|eh|seria|faz) ((o|a|os|esse|essa|este|esta|um|uma) )?(programa|atlas|axos(?! hub)|relatorios? axos|isso)\b|"
+    r"\b(fala|fale|falar|conta|conte|contar|explica|explique|explicar|saber)( mais)? (dele|disso|((sobre|do|da) (o |a |esse |essa )?"
     r"(programa|atlas|axos(?! hub)|relatorios? axos|isso)))\b")
 
 

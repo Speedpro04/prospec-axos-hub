@@ -281,15 +281,19 @@ def test_percebe_o_nome_nas_duas_ultimas_falas():
 
 
 def test_apresentacao_de_cada_produto():
-    """Marcos (22/12/2026): nas Marinas, "Marcos, do Programa Atlas"; no Axos Relatórios, "Marcos, da Axos Hub"."""
+    """Marcos (22/12/2026): nas Marinas, "Marcos, do Programa Atlas"; no Axos Relatórios, "Marcos, da Axos Relatórios" (24/12)."""
     from app.agente import guarda
     from app.agente.prompt import bloco_fixo, instrucao_abertura
     atlas = bloco_fixo({"produto": "programa_atlas", "objetivo": "marcar"})
     axos = bloco_fixo({"produto": "axos_relatorios", "objetivo": "marcar"})
     assert "Aqui é o Marcos, do Programa Atlas" in atlas and "Marcos, da Axos Hub" not in atlas
-    assert "Aqui é o Marcos, da Axos Hub" in axos and "Programa Atlas" not in axos
+    assert "Aqui é o Marcos, da Axos Relatórios" in axos and "Programa Atlas" not in axos and "Axos Hub" not in axos
+    assert "ferramenta própria da Axos Relatórios" in axos
     assert "Marcos, do Programa Atlas" in instrucao_abertura("abertura", "programa_atlas")
-    assert "Marcos, da Axos Hub" in instrucao_abertura("abertura", "axos_relatorios")
+    assert "Marcos, da Axos Relatórios" in instrucao_abertura("abertura", "axos_relatorios")
+    fala = "Bom dia! Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?"
+    assert guarda.problemas(fala, {"produto": "axos_relatorios"}, primeira=True) == []
+    assert not guarda.nome_usado_recentemente([{"autor": "ia", "texto": fala}])
     fala = "Boa noite! Aqui é o Marcos, do Programa Atlas. Com quem eu falo?"
     assert guarda.problemas(fala, {"produto": "programa_atlas"}, primeira=True) == []
     assert not guarda.nome_usado_recentemente([{"autor": "ia", "texto": fala}])
@@ -324,7 +328,7 @@ def test_o_que_e_o_axos_relatorios_tem_resposta_pronta():
     from pathlib import Path
     from app.agente.guarda import pergunta_o_que_e, problemas
     for t in ["O que é o Axos Relatórios?", "o que e axos", "me fala do Axos Relatórios", "O que é o Relatórios Axos?",
-              "Do que se trata?", "quero saber sobre o axos"]:
+              "Do que se trata?", "quero saber sobre o axos", "O que é a Axos Relatórios?", "me fala da Axos Relatórios"]:
         assert pergunta_o_que_e(t), t
     for t in ["O que é a Axos Hub?", "o que é axos hub", "Vou mandar o relatório hoje", "Tem site?",
               "Fazemos ultrassom e LP"]:

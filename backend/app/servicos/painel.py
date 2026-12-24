@@ -71,8 +71,9 @@ class AcoesPainel:
     async def recomecar(self, conversa_id: str) -> None:
         """A IA começa a conversa do zero: esquece as mensagens até agora, sem apagar nada.
 
-        Para testes (Marcos, 21/12/2026: "Não apague"). O painel continua mostrando a conversa inteira;
-        a IA só lê o que chegar depois de `reiniciada_em` e volta para a entrada suave e a pergunta do nome.
+        Para testes (Marcos, 21/12/2026: "Não apague"). A tela do painel fica limpa e a conversa de
+        antes abre em "Ver conversa anterior" (24/12/2026); a IA só lê o que chegar depois de
+        `reiniciada_em` e volta para a entrada suave e a pergunta do nome.
         O resumo que a IA escreveu sai do lead (ele leva o nome da pessoa) e fica guardado no evento.
         Quem estava agendado volta a "respondeu": a ligação antiga libera o horário na agenda do Marcos.
         """

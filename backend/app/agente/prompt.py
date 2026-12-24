@@ -18,9 +18,9 @@ NOME_PRODUTO = {
     "axos_relatorios": "Axos Relatórios",
 }
 
-# Como o Marcos se apresenta (Marcos, 22/12/2026): para uma Marina, "Axos Hub" não diz nada; nas Marinas ele é "do
-# Programa Atlas". No Axos Relatórios continua "da Axos Hub".
-APRESENTACAO = {"programa_atlas": "do Programa Atlas"}
+# Como o Marcos se apresenta: com o nome do produto, porque "Axos Hub" não diz nada para quem recebe. "Do Programa
+# Atlas" nas Marinas (Marcos, 22/12/2026) e "da Axos Relatórios" na inspeção (Marcos, 24/12/2026).
+APRESENTACAO = {"programa_atlas": "do Programa Atlas", "axos_relatorios": "da Axos Relatórios"}
 
 
 def apresentacao(produto: str | None) -> str:
@@ -78,9 +78,10 @@ def bloco_fixo(campanha: dict, midias: list[dict] | None = None) -> str:
             "empresa é o Programa Atlas, diga que é da Axos Hub.\n"
         )
     # Isolamento de escopo: cada número fala só do seu produto (especificação de 19/12/2026).
+    da_casa = " da Axos Hub" if campanha["produto"] == "programa_atlas" else ""
     regra_escopo = (
-        f"- Este número trata só do {produto}. Não fale de preço, recursos ou condições de outros produtos "
-        f"da Axos Hub. Se perguntarem, diga que por aqui você trata só do {produto} e que pode falar do outro assunto "
+        f"- Este número trata só do {produto}. Não fale de preço, recursos ou condições de outros produtos"
+        f"{da_casa}. Se perguntarem, diga que por aqui você trata só do {produto} e que pode falar do outro assunto "
         "numa conversa à parte.\n"
     )
     if campanha["produto"] == "programa_atlas":
