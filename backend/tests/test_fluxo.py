@@ -186,9 +186,7 @@ async def test_modo_teste_bloqueia_numero_fora_da_lista(montar):
 
 
 async def test_worker_aborda_respeita_janela_limite_e_intervalo(montar):
-    repo, evo, claude, at, camp = montar(
-        resposta(texto("Oi, Carlos, tudo bem? Você já conhece o Programa Atlas?")),
-    )
+    repo, evo, claude, at, camp = montar()
     repo.campanhas[camp["id"]]["limite_diario"] = 1
     lead = repo.novo_lead(camp["id"], TESTE, nome="Carlos", status="na_fila")
     repo.novo_lead(camp["id"], "+5521977776666", status="na_fila")  # fora da lista de teste
@@ -201,7 +199,8 @@ async def test_worker_aborda_respeita_janela_limite_e_intervalo(montar):
     assert "abordou" in feito[0]
     assert repo.leads[lead["id"]]["status"] == "abordado"
     assert evo.enviadas[0]["telefone"] == TESTE
-    assert claude.chamadas[0].get("tools") is None
+    assert claude.chamadas == [] and repo.usos == []  # a primeira mensagem é sorteada, sem custo de IA
+    assert "Carlos" not in evo.enviadas[0]["texto"]
 
     assert (await envio.rodada(QUARTA_10H + timedelta(seconds=30)))[0].endswith("aguardando intervalo")
     assert (await envio.rodada(QUARTA_10H + timedelta(minutes=9)))[0].endswith("limite diário atingido")

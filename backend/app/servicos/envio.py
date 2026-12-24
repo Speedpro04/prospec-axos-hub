@@ -145,8 +145,9 @@ class Envio:
     async def abordar(self, campanha: dict, lead: dict, momento: datetime) -> bool:
         resultado = await self.agente.primeira_mensagem(campanha, lead, momento, "abertura")
         conversa = await self.repo.obter_ou_criar_conversa(lead["id"])
-        await self.repo.registrar_uso(conversa["id"], self.atendimento.agente_modelo, resultado.uso,
-                                      resultado.custo_usd)
+        if resultado.uso:  # a abertura sorteada não chama o modelo
+            await self.repo.registrar_uso(conversa["id"], self.atendimento.agente_modelo, resultado.uso,
+                                          resultado.custo_usd)
         if not resultado.texto:
             await self.repo.registrar_evento(lead["id"], "erro",
                                              {"etapa": "abertura", "motivo": resultado.motivo_parada})

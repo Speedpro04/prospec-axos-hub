@@ -141,7 +141,10 @@ async def test_sem_arquivos_nao_tem_ferramenta_e_abertura_so_texto(montar):
     await midias.enviar(repo, camp["id"], PDF, "Apresentação", "quando pedirem material")
     claude._fila.append(resposta(texto("Oi, Carlos, tudo bem?")))
     lead = repo.novo_lead(camp["id"], "+5512977770000", nome="Carlos")
-    await at.agente.primeira_mensagem(camp, lead, datetime(2026, 12, 16, 10, tzinfo=SP))
+    antes = len(claude.chamadas)
+    abertura = await at.agente.primeira_mensagem(camp, lead, datetime(2026, 12, 16, 10, tzinfo=SP))
+    assert "Carlos" not in abertura.texto and len(claude.chamadas) == antes  # sorteada pelo código, sem o modelo
+    await at.agente.primeira_mensagem(camp, lead, datetime(2026, 12, 16, 10, tzinfo=SP), "followup1", [])
     assert "tools" not in claude.chamadas[-1] and "<materiais>" not in claude.chamadas[-1]["system"][0]["text"]
 
 

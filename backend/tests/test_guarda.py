@@ -380,17 +380,40 @@ def test_percebe_o_nome_nas_duas_ultimas_falas():
         assert not nome_usado_recentemente([ia(frase)])
 
 
+def test_primeira_mensagem_variada_e_so_cordialidade():
+    """Marcos (24/12/2026, "Pode fazer"): a mesma abertura para muitos números aumenta o risco de bloqueio do chip."""
+    from collections import deque
+    from datetime import datetime
+    from app.agente import guarda
+    from app.agente.abertura import aberturas, sortear
+    for produto, nome in (("programa_atlas", "o Marcos, do Programa Atlas."), ("axos_relatorios", "o Marcos, da Axos Relatórios.")):
+        for hora, saudacao in ((9, "bom dia!"), (15, "boa tarde!"), (19, "boa noite!")):
+            momento = datetime(2026, 12, 28, hora, 0)
+            todas = aberturas(produto, momento)
+            assert len(set(todas)) == len(todas) == 54
+            for fala in todas:
+                assert nome in fala and saudacao in fala.lower() and len(fala) <= 110
+                assert guarda.pergunta_nome(fala) and guarda.problemas(fala, {"produto": produto}, primeira=True) == []
+                conversa = [{"autor": "ia", "texto": fala}]
+                assert guarda.perguntou_nome(conversa) and not guarda.nome_usado_recentemente(conversa)
+                assert not guarda.falou_do_produto(conversa, produto) and not guarda.convidou_para_conversa(conversa)
+                assert not guarda.perguntou_se_conhece(conversa) and not guarda.assunto_puxado(conversa, produto)
+        ultimas = deque(maxlen=40)
+        for _ in range(200):
+            nova = sortear(produto, momento, ultimas)
+            assert nova not in ultimas
+            ultimas.append(nova)
+
+
 def test_apresentacao_de_cada_produto():
     """Marcos (22/12/2026): nas Marinas, "Marcos, do Programa Atlas"; no Axos Relatórios, "Marcos, da Axos Relatórios" (24/12)."""
     from app.agente import guarda
-    from app.agente.prompt import bloco_fixo, instrucao_abertura
+    from app.agente.prompt import bloco_fixo
     atlas = bloco_fixo({"produto": "programa_atlas", "objetivo": "marcar"})
     axos = bloco_fixo({"produto": "axos_relatorios", "objetivo": "marcar"})
     assert "Aqui é o Marcos, do Programa Atlas" in atlas and "Marcos, da Axos Hub" not in atlas
     assert "Aqui é o Marcos, da Axos Relatórios" in axos and "Programa Atlas" not in axos and "Axos Hub" not in axos
     assert "ferramenta própria da Axos Relatórios" in axos
-    assert "Marcos, do Programa Atlas" in instrucao_abertura("abertura", "programa_atlas")
-    assert "Marcos, da Axos Relatórios" in instrucao_abertura("abertura", "axos_relatorios")
     fala = "Bom dia! Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?"
     assert guarda.problemas(fala, {"produto": "axos_relatorios"}, primeira=True) == []
     assert not guarda.nome_usado_recentemente([{"autor": "ia", "texto": fala}])

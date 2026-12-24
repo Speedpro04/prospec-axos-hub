@@ -3,21 +3,19 @@
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from app.agente.guarda import pergunta_nome
 from app.servicos.ensaio import Ensaio
 from app.servicos.envio import Envio
 from app.servicos.painel import AcoesPainel
 from tests.conftest import TESTE
-from tests.fakes import resposta, texto
-
-ABERTURA = "Bom dia! Aqui é o Marcos, do Programa Atlas. Com quem eu falo?"
 
 
 def _em(hora, minuto=0, dia=23):
     return datetime(2026, 12, dia, hora, minuto, tzinfo=ZoneInfo("America/Sao_Paulo"))
 
 
-def _preparar(montar, *quando, respostas=1, tel=TESTE, modo_teste=True, **lead):
-    repo, evo, claude, at, camp = montar(*[resposta(texto(ABERTURA)) for _ in range(respostas)])
+def _preparar(montar, *quando, tel=TESTE, modo_teste=True, **lead):
+    repo, evo, claude, at, camp = montar()  # a abertura não chama o modelo
     camp["ativa"] = False  # como em produção: o ensaio não liga a campanha
     alvo = repo.novo_lead(camp["id"], tel, **{"status": "agendado", **lead})
     repo.ensaios = [{"id": str(i), "lead_id": alvo["id"], "quando": q} for i, q in enumerate(quando)]
@@ -31,17 +29,19 @@ async def _parar_conversa(repo, lead, momento):
 
 
 async def test_aborda_na_hora_e_recomeca_a_conversa(montar):
-    repo, evo, lead, ensaio = _preparar(montar, _em(9, 7), _em(9, 41), respostas=2)
+    repo, evo, lead, ensaio = _preparar(montar, _em(9, 7), _em(9, 41))
     outro = repo.novo_lead(lead["campanha_id"], "+5512911112222", status="na_fila")
     assert await ensaio.rodada(_em(9, 6)) == "nada"
     assert await ensaio.rodada(_em(9, 7)) == "abordou"
-    assert [m["texto"] for m in evo.enviadas] == [ABERTURA]
+    primeira = evo.enviadas[0]["texto"]
+    assert len(evo.enviadas) == 1 and "o Marcos, do Programa Atlas" in primeira and pergunta_nome(primeira)
     assert (await repo.lead(lead["id"]))["status"] == "abordado"
     assert await ensaio.rodada(_em(9, 8)) == "nada"  # uma vez só
 
     await _parar_conversa(repo, lead, _em(9, 35))
     assert await ensaio.rodada(_em(9, 41)) == "conversa_em_andamento"
     assert await ensaio.rodada(_em(9, 45)) == "abordou"
+    assert evo.enviadas[1]["texto"] != primeira  # nunca duas aberturas iguais seguidas
     assert len(evo.enviadas) == 2 and {m["telefone"] for m in evo.enviadas} == {TESTE}
     assert (await repo.lead(outro["id"]))["status"] == "na_fila"
     assert len([e for e in repo.eventos if e["tipo"] == "recomecada_ia"]) == 2
@@ -67,7 +67,7 @@ async def test_travas(montar):
 
 
 async def test_falha_nao_repete_nem_trava_o_dia(montar):
-    repo, evo, lead, ensaio = _preparar(montar, _em(9), _em(10), respostas=1)
+    repo, evo, lead, ensaio = _preparar(montar, _em(9), _em(10))
 
     async def quebra(*_a, **_k):
         raise RuntimeError("fora do ar")

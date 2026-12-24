@@ -14,16 +14,17 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import deque
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from anthropic import AsyncAnthropic
 
-from app.agente import ferramentas, guarda
+from app.agente import abertura, ferramentas, guarda
 from app.agente.custo import custo_usd, uso_de
 from app.agente.prompt import (FALA_GESTAO, FALAS_ENTRADA_SUAVE, bloco_fixo, bloco_variavel, frase_da_ligacao,
-                               instrucao_abertura)
+                               instrucao_lembrete)
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +159,7 @@ class Agente:
         self._modelo = modelo
         self._effort = effort
         self._max_voltas = max_voltas
+        self._ultimas_aberturas: deque[str] = deque(maxlen=40)  # para não repetir a primeira mensagem
 
     async def _chamar(self, system, mensagens, lista_ferramentas: list[dict] | None):
         argumentos = {
@@ -172,7 +174,7 @@ class Agente:
         return await self._cliente.messages.create(**argumentos)
 
     async def _conferir(self, system: list[dict], base: list[dict], texto: str, campanha: dict,
-                        uso_total: dict, primeira: bool = False, ja_perguntou_nome: bool = False,
+                        uso_total: dict, ja_perguntou_nome: bool = False,
                         acoes: list[dict] | None = None, respondendo_assunto: bool = False,
                         gestao: bool = True, quantidades: Collection[str] = ()) -> tuple[str | None, str | None]:
         """Guardrails de saída: uma reescrita se o texto quebrar regra; insistiu, não envia nada.
@@ -180,7 +182,7 @@ class Agente:
         A reescrita é uma chamada nova: `base` é a conversa só em texto (sem blocos de thinking nem de ferramenta) e o
         aviso com a mensagem barrada vai no system. Devolve (texto, motivo_parada).
         """
-        erros = guarda.problemas(texto, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao, quantidades)
+        erros = guarda.problemas(texto, campanha, False, ja_perguntou_nome, respondendo_assunto, gestao, quantidades)
         if not erros:
             return texto, None
         log.warning("Guardrail barrou a mensagem: %s", erros)
@@ -189,12 +191,12 @@ class Agente:
         resposta = await self._chamar([*system, aviso], base, None)
         _somar(uso_total, uso_de(resposta.usage))
         novo = limpar_texto(_texto_final(resposta)) if resposta.stop_reason not in ("refusal", "max_tokens") else ""
-        restantes = (guarda.problemas(novo, campanha, primeira, ja_perguntou_nome, respondendo_assunto, gestao,
+        restantes = (guarda.problemas(novo, campanha, False, ja_perguntou_nome, respondendo_assunto, gestao,
                                       quantidades)
                      if novo else ["sem texto"])
         if restantes:  # sobrou só a pergunta do nome: sai sem ela, em vez de deixar a pessoa sem resposta
             sem_nome = guarda.sem_pergunta_do_nome(novo or texto)
-            if sem_nome and not guarda.problemas(sem_nome, campanha, primeira, ja_perguntou_nome, respondendo_assunto,
+            if sem_nome and not guarda.problemas(sem_nome, campanha, False, ja_perguntou_nome, respondendo_assunto,
                                                  gestao, quantidades):
                 return sem_nome, None
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
@@ -330,12 +332,16 @@ class Agente:
 
     async def primeira_mensagem(self, campanha: dict, lead: dict, momento: datetime, tipo: str = "abertura",
                                 historico: list[dict] | None = None) -> Resultado:
-        """Gera a abertura ou um follow-up (sem ferramentas)."""
+        """A abertura, sorteada pelo código (sem custo), ou um lembrete escrito pelo modelo (sem ferramentas)."""
+        if tipo == "abertura":
+            texto = abertura.sortear(campanha.get("produto"), momento, self._ultimas_aberturas)
+            self._ultimas_aberturas.append(texto)
+            return Resultado(texto)
         anteriores = historico or []
         ja_perguntou_nome = guarda.perguntou_nome(anteriores)
         system = _system(campanha, lead, momento, None, anteriores, ja_perguntou_nome)
         mensagens = montar_mensagens(historico or [])
-        pedido = f"[Instrução interna, não é do contato] {instrucao_abertura(tipo, campanha.get("produto"), guarda.saudacao(momento))}"
+        pedido = f"[Instrução interna, não é do contato] {instrucao_lembrete(tipo)}"
         if mensagens and mensagens[-1]["role"] == "user":
             mensagens[-1]["content"] += "\n" + pedido
         else:
@@ -347,7 +353,7 @@ class Agente:
         texto = limpar_texto(_texto_final(resposta))
         if texto:
             texto, motivo = await self._conferir(system, mensagens, texto, campanha, uso,
-                                                 primeira=tipo == "abertura", ja_perguntou_nome=ja_perguntou_nome,
+                                                 ja_perguntou_nome=ja_perguntou_nome,
                                                  gestao=gestao_liberada(anteriores))
             if motivo:
                 return Resultado(None, motivo_parada=motivo, uso=uso, custo_usd=custo_usd(uso))

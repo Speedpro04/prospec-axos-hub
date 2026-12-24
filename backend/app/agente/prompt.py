@@ -341,16 +341,8 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
     return f"<contato>\n{linhas or '- (sem dados)'}\n</contato>\nAgora: {quando}."
 
 
-def instrucao_abertura(tipo: str, produto: str | None = None, cumprimento: str | None = None) -> str:
-    if tipo == "abertura":
-        horario = f'com "{cumprimento}"' if cumprimento else "de acordo com o horário"
-        return (
-            "Escreva a primeira mensagem para este contato: entrada suave, só cordialidade. "
-            f"Cumprimente {horario}, apresente-se de forma leve (Marcos, {apresentacao(produto)}) e pergunte com quem "
-            "você fala. Não chame a pessoa por nome nenhum: você ainda não sabe quem está do outro lado. Ainda sem explicar o produto nem falar de trabalho. "
-            "No máximo 2 frases curtas, com calor humano. Varie a abertura: não comece sempre igual. Sem link. "
-            "Responda só com o texto da mensagem."
-        )
+def instrucao_lembrete(tipo: str) -> str:
+    """O pedido do lembrete. A primeira mensagem não passa pelo modelo: sai de `abertura.sortear`."""
     numero = "primeiro" if tipo == "followup1" else "segundo e último"
     return (
         f"O contato não respondeu. Escreva o {numero} lembrete: uma frase curta, leve e gentil, sem repetir a "
