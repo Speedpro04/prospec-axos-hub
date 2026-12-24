@@ -135,6 +135,7 @@ class Contexto:
     acoes: list[dict] = field(default_factory=list)
     humano: bool = False      # a IA para de responder nesta conversa
     encerrado: bool = False   # opt-out ou perdido
+    qualificou: bool = False  # já registrou a qualificação nesta resposta
     midias: list[dict] = field(default_factory=list)            # arquivos da campanha
     midias_enviadas: set[str] = field(default_factory=set)      # ids já enviados nesta conversa
     midias_para_enviar: list[dict] = field(default_factory=list)  # saem depois do texto desta resposta
@@ -251,6 +252,13 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
     if nome == "agendar_call":
         return await _agendar(entrada, ctx)
 
+    # às vezes o modelo chama a mesma ferramenta duas vezes na mesma resposta: a segunda não grava nem avisa de novo
+    # (24/12/2026: "Transferido para você" saiu repetido no painel e no aviso do Marcos)
+    if ((nome == "transferir_para_humano" and ctx.humano)
+            or (nome == "registrar_optout" and ctx.lead["status"] == "optout")
+            or (nome == "marcar_perdido" and ctx.lead["status"] == "perdido")):
+        return "Isso já está feito nesta resposta. Não chame de novo: escreva só a mensagem para o contato."
+
     ctx.acoes.append({"ferramenta": nome, "entrada": entrada})
 
     if nome == "registrar_qualificacao":
@@ -271,7 +279,9 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
         ctx.lead.update(campos)
         if gravar:
             await ctx.repo.atualizar_lead(lead_id, **campos)
-            await ctx.repo.registrar_evento(lead_id, "qualificou", {"score": score, "resumo": resumo})
+            if not ctx.qualificou:  # chamou duas vezes na mesma resposta: a ficha junta tudo, a linha no painel é uma só
+                await ctx.repo.registrar_evento(lead_id, "qualificou", {"score": score, "resumo": resumo})
+                ctx.qualificou = True
         return "Qualificação registrada."
 
     if nome == "transferir_para_humano":

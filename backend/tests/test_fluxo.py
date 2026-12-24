@@ -462,3 +462,34 @@ async def test_reescrita_depois_de_ferramenta_vai_sem_blocos_de_raciocinio(monta
     assert "registrou o que a pessoa contou" in reescrita["system"][-1]["text"]
     assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [
         "Ótimo! Vale ver isso funcionando com a frota de vocês. Te mostro em 15 minutos?"]
+
+
+@pytest.mark.parametrize("nome, entrada, evento", [
+    ("transferir_para_humano", {"motivo": "Quer assinar o teste agora", "urgencia": "normal"}, "handoff"),
+    ("registrar_optout", {"motivo": "pediu para parar"}, "optout"),
+    ("marcar_perdido", {"motivo": "não emite laudo"}, "perdido"),
+])
+async def test_ferramenta_repetida_na_mesma_resposta_grava_e_avisa_uma_vez(montar, nome, entrada, evento):
+    # 24/12/2026: a IA chamou a transferência duas vezes, e o painel e o aviso do Marcos saíram repetidos
+    repo, evo, claude, at, camp = montar(
+        resposta(ferramenta(nome, entrada, "tu_1"), ferramenta(nome, entrada, "tu_2")),
+        resposta(texto("Já vejo isso com calma e te respondo em seguida.")))
+    repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Me manda o site e já assino", "E1"))
+    await at.aguardar_pendentes()
+    assert len([e for e in repo.eventos if e["tipo"] == evento]) == 1
+    assert len([m for m in evo.enviadas if m["telefone"] == MARCOS]) == (1 if evento == "handoff" else 0)
+    assert len([m for m in evo.enviadas if m["telefone"] == TESTE]) == 1
+
+
+async def test_qualificacao_repetida_junta_na_ficha_com_uma_linha_no_painel(montar):
+    def anotar(pergunta, dito, id_):
+        return ferramenta("registrar_qualificacao", {"respostas": [{"pergunta": pergunta, "resposta": dito}],
+                                                     "score": 70, "resumo": "Emite laudos"}, id_)
+    repo, evo, claude, at, camp = montar(
+        resposta(anotar("inspetores", "6", "tu_1"), anotar("laudos por mês", "30", "tu_2")), resposta(texto("Anotado!")))
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Somos 6 e fazemos uns 30", "E1"))
+    await at.aguardar_pendentes()
+    assert repo.leads[lead["id"]]["qualificacao"] == {"inspetores": "6", "laudos por mês": "30"}
+    assert len([e for e in repo.eventos if e["tipo"] == "qualificou"]) == 1
