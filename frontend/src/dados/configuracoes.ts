@@ -71,7 +71,7 @@ export interface QrConexao {
 export const TETO_MAXIMO = 100;
 
 export const TIPOS_AVISO = [
-  { chave: "aviso_handoff", rotulo: "Lead quente", texto: "A IA passou a conversa para você (pediu preço, quer falar com uma pessoa, muito interessado)." },
+  { chave: "aviso_handoff", rotulo: "Lead quente ou dúvida", texto: "A IA passou a conversa para você (pediu preço, quer falar com uma pessoa) ou tem uma pergunta para você confirmar." },
   { chave: "aviso_agendamento", rotulo: "Call agendada", texto: "O lead aceitou conversar e a IA anotou o horário." },
   { chave: "aviso_desconectado", rotulo: "Número desconectado", texto: "Um dos números caiu na Evolution. O aviso sai pelo outro número." },
   { chave: "aviso_campanha_pausada", rotulo: "Campanha pausada", texto: "A campanha parou sozinha porque quase ninguém respondeu." },

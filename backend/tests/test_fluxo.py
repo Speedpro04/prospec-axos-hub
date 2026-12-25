@@ -464,6 +464,7 @@ async def test_reescrita_depois_de_ferramenta_vai_sem_blocos_de_raciocinio(monta
 
 @pytest.mark.parametrize("nome, entrada, evento", [
     ("transferir_para_humano", {"motivo": "Quer assinar o teste agora", "urgencia": "normal"}, "handoff"),
+    ("registrar_duvida", {"pergunta": "Integra com o SAP?"}, "duvida"),
     ("registrar_optout", {"motivo": "pediu para parar"}, "optout"),
     ("marcar_perdido", {"motivo": "não emite laudo"}, "perdido"),
 ])
@@ -476,8 +477,48 @@ async def test_ferramenta_repetida_na_mesma_resposta_grava_e_avisa_uma_vez(monta
     await at.receber(recebida("Me manda o site e já assino", "E1"))
     await at.aguardar_pendentes()
     assert len([e for e in repo.eventos if e["tipo"] == evento]) == 1
-    assert len([m for m in evo.enviadas if m["telefone"] == MARCOS]) == (1 if evento == "handoff" else 0)
+    assert len([m for m in evo.enviadas if m["telefone"] == MARCOS]) == (1 if evento in ("handoff", "duvida") else 0)
     assert len([m for m in evo.enviadas if m["telefone"] == TESTE]) == 1
+
+
+async def test_duvida_avisa_o_marcos_e_a_conversa_continua(montar):
+    """Marcos, 24/12/2026 ("Sim, continuar"): "Vcs são certificados?" parou a conversa, e o "Aguardo" ficou sem resposta."""
+    promessa = "Boa pergunta! Vou confirmar isso e te retorno. Vocês fazem mais ultrassom ou líquido penetrante?"
+    repo, evo, claude, at, camp = montar(
+        resposta(ferramenta("registrar_duvida", {"pergunta": "O sistema integra com o SAP?"})), resposta(texto(promessa)),
+        resposta(texto("Vou confirmar o SAP e te retorno. E como vocês fazem o laudo hoje?")),
+        resposta(texto("Isso eu vou confirmar e te retorno, tá?")))
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu", nome="Amarildo")
+    await at.receber(recebida("Integra com o SAP?", "E1"))
+    await at.aguardar_pendentes()
+    conversa = await repo.obter_ou_criar_conversa(lead["id"])
+    assert conversa["modo"] == "ia"
+    avisos = [m["texto"] for m in evo.enviadas if m["telefone"] == MARCOS]
+    assert len(avisos) == 1 and "Amarildo" in avisos[0] and "O sistema integra com o SAP?" in avisos[0]
+    # a mensagem seguinte tem resposta, e a IA sabe que a dúvida já está com o Marcos
+    await at.receber(recebida("Aguardo. Fazemos ultrassom", "E2"))
+    await at.aguardar_pendentes()
+    assert "Dúvidas já passadas para confirmar: O sistema integra com o SAP?" in claude.chamadas[2]["system"][1]["text"]
+    # prometeu confirmar sem usar a ferramenta: o código avisa o Marcos
+    await at.receber(recebida("E tem aplicativo para iPad?", "E3"))
+    await at.aguardar_pendentes()
+    assert [e["dados"]["pergunta"] for e in repo.eventos if e["tipo"] == "duvida"] == [
+        "O sistema integra com o SAP?", "E tem aplicativo para iPad?"]
+    assert len([m for m in evo.enviadas if m["telefone"] == TESTE]) == 3
+    assert not [e for e in repo.eventos if e["tipo"] == "handoff"]
+
+
+async def test_pergunta_de_gestao_antes_da_hora_nao_encerra_a_conversa(montar):
+    """Simulação de 24/12/2026: "Quantos usuários por empresa?" parava a conversa por causa de "quantas embarcações?"."""
+    for insistiu, enviado in [
+            ("Isso eu te mostro nos 15 minutos. Quantas embarcações ficam aí?", "Isso eu te mostro nos 15 minutos."),
+            ("E quantas embarcações ficam aí?", "E quantas embarcações ficam aí?")]:
+        repo, evo, claude, at, camp = montar(resposta(texto("Depende. Quantas embarcações vocês têm?")), resposta(texto(insistiu)))
+        lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+        await at.receber(recebida("Quantos usuários por empresa?", "E1"))
+        await at.aguardar_pendentes()
+        assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [enviado]
+        assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "ia"
 
 
 async def test_qualificacao_repetida_junta_na_ficha_com_uma_linha_no_painel(montar):

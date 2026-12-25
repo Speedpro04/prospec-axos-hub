@@ -87,6 +87,9 @@ describe("eventos", () => {
     expect(textoEvento(ev("qualificou", { origem: "painel" }), "chat")?.texto).toBe("Você marcou como qualificado");
     expect(textoEvento(ev("agendou", { quando: "quinta 15h", canal: "video" }), "chat")?.texto).toBe("Call agendada: quinta 15h por vídeo");
     expect(textoEvento(ev("handoff", { motivo: "pediu preço" }), "chat")?.texto).toBe("Transferido para você: pediu preço");
+    expect(textoEvento(ev("duvida", { pergunta: "Integra com o SAP?" }), "chat")?.texto).toBe(
+      "Dúvida para você confirmar: Integra com o SAP? A IA segue a conversa.",
+    );
     expect(textoEvento(ev("recomecada_ia", { modo_anterior: "humano" }), "chat")?.texto).toBe(
       "Recomeçada com a IA: daqui para baixo ela começa do zero",
     );

@@ -79,12 +79,25 @@ FERRAMENTAS: list[dict] = [
         }),
     },
     {
+        "name": "registrar_duvida",
+        "description": "Avisa o Marcos de uma pergunta do contato que o playbook não responde, para ele confirmar "
+                       "depois, e a conversa continua com você. Use quando a pergunta é sobre o produto ou a empresa e "
+                       "a resposta não está no playbook. Não use para o que o playbook responde, nem para preço, "
+                       "negociação ou reclamação. Se houver mais de uma dúvida, junte tudo numa chamada só.",
+        "strict": True,
+        "input_schema": _obj({
+            "pergunta": {"type": "string", "description": "A dúvida, em uma frase curta e completa, para o Marcos "
+                         "entender no celular sem abrir a conversa."},
+        }),
+    },
+    {
         "name": "transferir_para_humano",
         "description": "Passa a conversa para o Marcos e para de responder. Use só para: preço que o playbook não "
                        "responde, negociação, reclamação, assunto jurídico, ofensa, pedido para falar com uma pessoa "
-                       "agora, contato pronto para fechar ou dúvida que o playbook não responde. Não use para objeção "
-                       "comum, falta de tempo, adiamento, pedido do site ou contato com perfil bom: nesses casos, "
-                       "continue a conversa. Se não for passar a conversa, não chame esta ferramenta.",
+                       "agora ou contato pronto para fechar. Não use para dúvida sem resposta no playbook (use "
+                       "registrar_duvida), objeção comum, falta de tempo, adiamento, pedido do site ou contato com "
+                       "perfil bom: nesses casos, continue a conversa. Se não for passar a conversa, não chame esta "
+                       "ferramenta.",
         "strict": True,
         "input_schema": _obj({
             "motivo": {"type": "string"},
@@ -152,6 +165,8 @@ class Contexto:
     falas: list[str] | None = None    # a conversa até aqui, para conferir se o horário foi combinado
     momento: datetime | None = None  # agora, no horário de Brasília
     historico_cortado: bool = False  # a conversa passou do limite de histórico: o começo ficou de fora
+    duvidas: list[str] = field(default_factory=list)  # perguntas desta conversa já passadas para o Marcos confirmar
+    disse_ser_ia: bool = False       # nesta conversa, a IA já disse que é uma IA
 
 
 CANAL_FALADO = {"ligacao": "ligação", "video": "vídeo", "whatsapp": "WhatsApp"}
@@ -257,6 +272,21 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
 
     if nome == "agendar_call":
         return await _agendar(entrada, ctx)
+
+    if nome == "registrar_duvida":  # Marcos, 24/12/2026: a dúvida sem resposta parava a conversa ("Aguardo", sem retorno)
+        pergunta = _texto(entrada, "pergunta", limite=300)
+        if _motivo_limpo(pergunta) in {_motivo_limpo(d) for d in ctx.duvidas}:
+            return "Essa dúvida já está com o Marcos. Não registre de novo: siga a conversa com o contato."
+        ctx.duvidas.append(pergunta)
+        ctx.acoes.append({"ferramenta": nome, "entrada": {"pergunta": pergunta}})
+        if gravar:
+            await ctx.repo.registrar_evento(lead_id, "duvida", {"pergunta": pergunta})
+            await ctx.avisar(f"Dúvida para você confirmar: {_rotulo(ctx)}. Pergunta: {pergunta} "
+                             "A IA segue a conversa, e a pessoa espera o seu retorno.", "duvida")
+        fala = ('"vou confirmar isso com o Marcos e te retorno"' if ctx.disse_ser_ia
+                else '"vou confirmar isso e te retorno", em primeira pessoa e sem falar de outra pessoa')
+        return (f"Dúvida anotada, e a conversa continua com você. Na mensagem, diga em uma frase, com as suas palavras: {fala}. "
+                "Não invente a resposta e não fale de quando ela vem. Depois, siga a conversa pelo que a fase pede.")
 
     # às vezes o modelo chama a mesma ferramenta duas vezes na mesma resposta: a segunda não grava nem avisa de novo
     # (24/12/2026: "Transferido para você" saiu repetido no painel e no aviso do Marcos)

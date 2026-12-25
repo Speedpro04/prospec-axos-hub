@@ -253,6 +253,13 @@ class RepoSupabase:
         linha = await self._um(consulta.order("criado_em", desc=True))
         return linha["dados"] if linha and (linha["dados"] or {}).get("quando") else None
 
+    async def duvidas(self, lead_id, desde=None):
+        consulta = self._t("eventos").select("dados").eq("lead_id", lead_id).eq("tipo", "duvida")
+        if desde is not None:
+            consulta = consulta.gte("criado_em", desde.isoformat())
+        linhas = await self._varios(consulta.order("criado_em").limit(20))
+        return [l["dados"]["pergunta"] for l in linhas if (l["dados"] or {}).get("pergunta")]
+
     async def ultimo_uso_ia(self):
         linha = await self._um(self._t("uso_ia").select("criado_em").order("criado_em", desc=True))
         return linha["criado_em"] if linha else None

@@ -313,6 +313,19 @@ def test_quem_marca_sem_conhecer_ouve_o_que_a_ligacao_mostra():
     assert "Nela" not in fase(*inicio, "Quero marcar", produto="programa_atlas")  # texto do Atlas espera aprovação
 
 
+def test_promessa_de_retorno():
+    from app.agente.guarda import prometeu_retorno
+    for frase in ["Vou confirmar isso com o Marcos e te retorno.", "Boa pergunta! Isso eu vou verificar e te respondo.",
+                  "Deixa eu confirmar essa parte e já te falo."]:
+        assert prometeu_retorno(frase), frase
+    for frase in ["Posso confirmar terça, às 15h?", "Vou confirmar o horário com ele.", "O contratante pode conferir pelo QR Code.",
+                  "Ainda estou confirmando isso e te retorno."]:
+        assert not prometeu_retorno(frase), frase
+    from app.agente.guarda import retorno_em_primeira_pessoa
+    assert retorno_em_primeira_pessoa("Vou confirmar isso com o Marcos e te retorno.", "Marcos") == "Vou confirmar isso e te retorno."
+    assert retorno_em_primeira_pessoa("A conversa é com o Marcos.", "Marcos") == "A conversa é com o Marcos."
+
+
 def test_oferta_de_horario_sem_a_frase_da_ligacao_e_completada():
     """A instrução falhou em parte das simulações: o código põe a frase depois da reação curta."""
     from app.agente import guarda

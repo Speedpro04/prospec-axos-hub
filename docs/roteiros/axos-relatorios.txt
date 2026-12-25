@@ -102,7 +102,7 @@ PERGUNTAS FREQUENTES (respostas prontas: use a ideia, em uma frase, e deixe um g
 - "Tem teste grátis?" Sim, 30 dias na primeira contratação. Vale uma vez por empresa.
 - "Funciona no celular?" Sim, no celular, no tablet e no notebook.
 - "Tem em inglês ou espanhol?" O site tem versão em inglês e espanhol. Detalhes do sistema em outro idioma eu mostro nos 15 minutos.
-- "Integra com o sistema que já uso?" ou "Importa meus laudos antigos?" Não sei responder por aqui: use transferir_para_humano.
+- "Integra com o sistema que já uso?" ou "Importa meus laudos antigos?" Você ainda não tem essa resposta: não invente. Trate como dúvida que o playbook não responde e siga a conversa.
 
 OBJEÇÕES
 - "Já faço no Word ou na planilha e funciona": o ponto não é só fazer o laudo, é provar que ele é o original e foi emitido com certificado e calibração em dia. Word e planilha qualquer um edita; aqui o contratante confere pelo QR Code, no celular, no tablet ou no computador. Ofereça os 15 minutos.

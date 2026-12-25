@@ -145,6 +145,9 @@ class Repo(Protocol):
     async def agendamento(self, lead_id: str, desde: datetime | None = None) -> dict | None:
         """O último horário marcado com o lead (`quando`, `canal`...), depois de `desde` (conversa recomeçada)."""
         ...
+    async def duvidas(self, lead_id: str, desde: datetime | None = None) -> list[str]:
+        """As perguntas do lead que a IA passou para o Marcos confirmar, depois de `desde` (conversa recomeçada)."""
+        ...
     async def ultimo_uso_ia(self) -> datetime | None: ...
     async def eh_operador(self, user_id: str) -> bool: ...
 
@@ -427,6 +430,10 @@ class RepoMemoria:
             if e["lead_id"] == lead_id and e["tipo"] == "agendou" and (desde is None or e["criado_em"] >= desde):
                 return e["dados"] if e["dados"].get("quando") else None
         return None
+
+    async def duvidas(self, lead_id, desde=None):
+        return [e["dados"]["pergunta"] for e in self.eventos if e["lead_id"] == lead_id and e["tipo"] == "duvida"
+                and (desde is None or e["criado_em"] >= desde)]
 
     async def ensaio_vencido(self, desde, ate):
         return min((dict(e) for e in self.ensaios if not e.get("feito_em") and desde <= e["quando"] <= ate),

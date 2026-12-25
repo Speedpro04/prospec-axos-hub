@@ -2,6 +2,7 @@
 
 TIPOS_AVISO: dict[str, str] = {
     "handoff": "aviso_handoff",                    # conversa passada para o Marcos (lead quente)
+    "duvida": "aviso_handoff",                     # pergunta sem resposta no roteiro; a IA segue a conversa
     "agendamento": "aviso_agendamento",            # call agendada pela IA
     "desconectado": "aviso_desconectado",          # número caiu na Evolution
     "campanha_pausada": "aviso_campanha_pausada",  # pausa automática por baixa resposta

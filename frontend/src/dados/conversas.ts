@@ -283,6 +283,8 @@ export function textoEvento(ev: Evento, onde: "chat" | "ficha"): TextoEvento | n
     }
     case "handoff":
       return { texto: motivo ? `Transferido para você: ${motivo}` : "Transferido para você" };
+    case "duvida":
+      return { texto: `Dúvida para você confirmar: ${dado(ev, "pergunta")} A IA segue a conversa.` };
     case "devolvida_ia":
       return { texto: "Devolvida à IA" };
     case "recomecada_ia":

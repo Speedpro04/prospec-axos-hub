@@ -38,6 +38,7 @@ _ABERTURA_HISTORICO = "(Conversa iniciada pela Axos. A primeira mensagem abaixo 
 _ACAO_FALADA = {
     "registrar_qualificacao": "registrou o que a pessoa contou",
     "agendar_call": "registrou a conversa marcada",
+    "registrar_duvida": "avisou o Marcos da dúvida para ele confirmar (diga que vai confirmar e retorna)",
     "transferir_para_humano": "passou a conversa para o Marcos",
     "registrar_optout": "tirou o número da lista",
     "marcar_perdido": "marcou o contato como fora do perfil",
@@ -80,7 +81,7 @@ def retomada(historico: list[dict]) -> bool:
 
 def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | None = None,
             historico: list[dict] | None = None, nome_perguntado: bool | None = None,
-            ocupados: Collection[datetime] = (), agendado: dict | None = None) -> list[dict]:
+            ocupados: Collection[datetime] = (), agendado: dict | None = None, duvidas: Collection[str] = ()) -> list[dict]:
     """Bloco fixo (com cache) e bloco variável. Com `historico`, leva a fase da conversa e o uso do nome."""
     produto, site = campanha.get("produto"), campanha.get("site_url")
     fase: dict = {}
@@ -111,7 +112,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": bloco_variavel(lead, momento, nome_perguntado=nome_perguntado, produto=produto,
-                                                 site=site, ocupados=ocupados, agendado=agendado, **fase)},
+                                                 site=site, ocupados=ocupados, agendado=agendado, duvidas=duvidas, **fase)},
     ]
 
 
@@ -195,11 +196,15 @@ class Agente:
         restantes = (guarda.problemas(novo, campanha, False, ja_perguntou_nome, respondendo_assunto, gestao,
                                       quantidades)
                      if novo else ["sem texto"])
-        if restantes:  # sobrou só a pergunta do nome: sai sem ela, em vez de deixar a pessoa sem resposta
-            sem_nome = guarda.sem_pergunta_do_nome(novo or texto)
-            if sem_nome and not guarda.problemas(sem_nome, campanha, False, ja_perguntou_nome, respondendo_assunto,
-                                                 gestao, quantidades):
-                return sem_nome, None
+        if restantes:
+            # sobrou só a pergunta do nome ou a da gestão antes da hora: a mensagem sai sem ela, em vez de a conversa parar
+            enxuto = guarda.sem_pergunta_do_nome(novo or texto)
+            if not gestao:
+                enxuto = guarda.sem_pergunta_de_gestao(enxuto, campanha.get("produto"))
+            for candidato, gestao_vale in ((enxuto, gestao), (novo, True)):  # a ordem do assunto nunca encerra a conversa
+                if candidato and not guarda.problemas(candidato, campanha, False, ja_perguntou_nome, respondendo_assunto,
+                                                      gestao_vale, quantidades):
+                    return candidato, None
             log.warning("Guardrail barrou a reescrita também: %s", restantes)
             return None, "guardrail: " + "; ".join(restantes)[:300]
         return novo, None
@@ -228,8 +233,9 @@ class Agente:
         respondendo = guarda.puxa_assunto(guarda.falas_finais_do_lead(historico), produto)
         gestao = gestao_liberada(historico, ctx.historico_cortado) and not retomada(historico)
         system = _system(ctx.campanha, ctx.lead, momento, ctx.midias, historico, ja_perguntou_nome, ctx.ocupados,
-                         ctx.agendado)
+                         ctx.agendado, ctx.duvidas)
         ctx.momento = momento
+        ctx.disse_ser_ia = guarda.disse_ser_ia(historico)
         ctx.falas = [m["texto"] for m in historico]
         lista_ferramentas = ferramentas.lista(ctx)
         mensagens = montar_mensagens(historico)
@@ -277,6 +283,15 @@ class Agente:
                     if not marcou and guarda.marcando_sem_saber(historico, produto):
                         texto = guarda.com_frase_da_ligacao(
                             texto, frase_da_ligacao(produto, guarda.disse_ser_ia(historico)), historico, produto)
+                    if not ctx.disse_ser_ia:
+                        texto = guarda.retorno_em_primeira_pessoa(texto, (ctx.campanha.get("nome_atendente") or "Marcos").strip())
+                    # disse que vai confirmar e não avisou o Marcos: a pessoa ficaria sem retorno
+                    if (guarda.prometeu_retorno(texto) and not ctx.humano and not ctx.encerrado
+                            and not any(a.get("ferramenta") == "registrar_duvida" for a in ctx.acoes)):
+                        pergunta = guarda.falas_finais_do_lead(historico).strip()[:300]
+                        if pergunta and ("?" in pergunta or not ctx.duvidas):  # "Aguardo" não é dúvida nova
+                            log.warning("A IA prometeu retorno sem registrar a dúvida: o código registra")
+                            await ferramentas.executar("registrar_duvida", {"pergunta": pergunta}, ctx)
                 return Resultado(texto or None, ctx.acoes, humano=ctx.humano, encerrado=ctx.encerrado,
                                  uso=uso_total, custo_usd=custo)
 

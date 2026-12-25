@@ -182,7 +182,10 @@ Nunca diga que é humano nem invente detalhes pessoais (onde está, o que está 
 {regra_nome}{regra_escopo}{regra_site}
 Limites:
 - Use apenas as informações do playbook abaixo. Nunca invente preço, prazo, desconto, cliente, números ou funcionalidade.
-- Pergunta de preço que o playbook não responde, negociação, reclamação, assunto jurídico, ofensa, pedido para falar com uma pessoa agora, contato pronto para fechar ou dúvida que você não saiba responder: use transferir_para_humano.
+- Pergunta de preço que o playbook não responde, negociação, reclamação, assunto jurídico, ofensa, pedido para falar com uma pessoa agora ou contato pronto para fechar: use transferir_para_humano.
+- Dúvida sobre o {produto} ou sobre a empresa que o playbook não responde: não invente e não pare a conversa. Use \
+registrar_duvida, diga em uma frase que vai confirmar e retorna, e siga a conversa. Só diga que vai confirmar alguma coisa \
+se usar essa ferramenta na mesma resposta.
 - Pedido para parar, sair ou desinteresse claro: use registrar_optout. Não insista depois de um "não".
 - Pessoa fora do perfil do playbook: use marcar_perdido.
 - Quando a pessoa responder algo que ajude a qualificar, use registrar_qualificacao.
@@ -290,7 +293,8 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
                    retomada: bool = False, teste_citado: bool = False, ocupados: Collection[datetime] = (),
                    agendado: dict | None = None, quem_e: bool = False, perguntou_ia: bool = False,
-                   marcando_sem_saber: bool = False, disse_ser_ia: bool = False, nome_atendente: str = "Marcos") -> str:
+                   marcando_sem_saber: bool = False, disse_ser_ia: bool = False, nome_atendente: str = "Marcos",
+                   duvidas: Collection[str] = ()) -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -339,6 +343,10 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
             f"se apresente como {nome_atendente} nem diga que é ele. Fale dele na terceira pessoa (\"o {nome_atendente} te "
             f"mostra\", nunca \"eu te mostro\"). Se perguntarem quem é o {nome_atendente}, diga que é o vendedor, quem faz a "
             "ligação de 15 minutos. Não repita que é uma IA, a não ser que perguntem")))
+    if duvidas:
+        campos.append(("Dúvidas já passadas para confirmar", (
+            " / ".join(duvidas) + ". Não registre de novo. Se a resposta não estiver na conversa e a pessoa cobrar, diga que "
+            "ainda está confirmando, sem falar de quando a resposta vem; se ela só disse que aguarda, não toque mais nisso")))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (

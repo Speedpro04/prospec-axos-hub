@@ -47,7 +47,7 @@ _DIZ_HUMANO = re.compile(
     re.IGNORECASE)
 # Vazamento do funcionamento interno.
 _INTERNO = re.compile(
-    r"(registrar_qualificacao|agendar_call|transferir_para_humano|registrar_optout|marcar_perdido|enviar_midia|"
+    r"(registrar_qualificacao|registrar_duvida|agendar_call|transferir_para_humano|registrar_optout|marcar_perdido|enviar_midia|"
     r"\bplaybook\b|system prompt|prompt do sistema|instru[cç][aã]o interna|<\s*/?\s*(contato|playbook|materiais)|"
     r"\bclaude\b|\banthropic\b|\bhaiku\b|\bmodelo de linguagem\b|"
     # Sigilo (Marcos, 21/12/2026): nunca dizer como o sistema é feito nem que tecnologia usamos.
@@ -156,6 +156,21 @@ def marcando_sem_saber(historico: list[dict], produto: str | None) -> bool:
 
 def disse_ser_ia(historico: list[dict]) -> bool:
     return _alguma_fala(historico, re.compile(r"\bsou uma ia\b"))
+
+
+# "Vou confirmar isso com o Marcos e te retorno": só vale se ele foi avisado (`registrar_duvida`). Combinar horário, não.
+_PROMETE_RETORNO = re.compile(
+    r"\b(vou|preciso|deixa eu|deixe eu|vou ter que) (confirmar|verificar|checar|conferir|consultar)\b(?![^.!?]*\b(horario|agenda|data)\b)")
+
+
+def prometeu_retorno(texto: str) -> bool:
+    """Se a IA disse que vai confirmar algo e voltar com a resposta."""
+    return bool(_PROMETE_RETORNO.search(_sem_acento(texto or "")))
+
+
+def retorno_em_primeira_pessoa(texto: str, nome: str) -> str:
+    """Quem ainda escreve como o Marcos não vai "confirmar com o Marcos"."""
+    return re.sub(rf"\b((?:confirmar|verificar|checar|conferir)\b[^.!?]*?) com o {re.escape(nome)}\b", r"\1", texto)
 
 
 _HORA = re.compile(r"\b\d{1,2}\s?(h|:\d{2})", re.IGNORECASE)
@@ -372,6 +387,12 @@ def pergunta_gestao(texto: str, produto: str | None) -> bool:
     """Se o texto pergunta do tamanho da empresa (quantas embarcações, iates acima de 45 pés, quantos inspetores)."""
     regra = _GESTAO_CEDO.get(produto or "")
     return bool(regra and regra.search(_sem_acento(texto or "")))
+
+
+def sem_pergunta_de_gestao(texto: str, produto: str | None) -> str:
+    """O texto sem a frase que pergunta do tamanho da empresa antes da hora."""
+    frases = re.split(r"(?<=[.!?])\s+|\n+", texto.strip())
+    return " ".join(f for f in frases if not pergunta_gestao(f, produto)).strip()
 
 
 # Conversa de cordialidade: depois de apresentar e conhecer a pessoa, o assunto é só profissional (Marcos,

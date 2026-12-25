@@ -39,6 +39,7 @@ describe("textos", () => {
 
   it("acao do simulador no condicional", () => {
     expect(textoAcao({ ferramenta: "transferir_para_humano", entrada: { motivo: "pediu preço" } })).toBe("Passaria para você: pediu preço");
+    expect(textoAcao({ ferramenta: "registrar_duvida", entrada: { pergunta: "Integra com o SAP?" } })).toBe("Avisaria você da dúvida: Integra com o SAP?");
     expect(textoAcao({ ferramenta: "registrar_qualificacao", entrada: { score: 70 } })).toBe("Registraria a qualificação · score 70");
   });
 });

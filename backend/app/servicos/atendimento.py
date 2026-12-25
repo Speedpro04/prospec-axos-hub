@@ -501,9 +501,9 @@ class Atendimento:
                 self.repo.lead(conversa["lead_id"]),
                 self.repo.historico(conversa_id, self.max_historico, conversa.get("reiniciada_em")),
                 self.repo.horarios_ocupados(momento, conversa["lead_id"]))
-            campanha, midias, agendado = await asyncio.gather(
+            campanha, midias, agendado, duvidas = await asyncio.gather(
                 self.repo.campanha(lead["campanha_id"]), self.repo.midias(lead["campanha_id"]),
-                self._agendado(lead, conversa))
+                self._agendado(lead, conversa), self.repo.duvidas(lead["id"], conversa.get("reiniciada_em")))
             ids = [m["id"] for m in pendentes]
 
             if conversa["modo"] != "ia" or lead["status"] in STATUS_SEM_IA:
@@ -525,7 +525,7 @@ class Atendimento:
             ctx = Contexto(repo=self.repo, campanha=campanha, lead=lead, conversa=conversa, avisar=avisar,
                            midias=midias, midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")},
                            historico_cortado=len(historico) >= self.max_historico)
-            ctx.ocupados, ctx.agendado = ocupados, agendado
+            ctx.ocupados, ctx.agendado, ctx.duvidas = ocupados, agendado, duvidas
 
             # Como uma pessoa: lê (tracinhos azuis) e já aparece "digitando...", enquanto a IA escreve.
             inicio_digitando = time.monotonic()

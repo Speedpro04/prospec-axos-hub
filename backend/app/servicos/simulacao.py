@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from app.agente import guarda
 from app.agente.nucleo import Agente
 from app.agente.ferramentas import Contexto
 from app.midia_info import texto_da_mensagem
@@ -49,6 +50,9 @@ async def simular(repo: Repo, agente: Agente, modelo: str, campanha: dict, lead:
                    midias=await repo.midias(campanha["id"]),
                    midias_enviadas={m["midia_id"] for m in historico if m.get("midia_id")})
     ctx.ocupados = await repo.horarios_ocupados(momento)
+    # como na conversa de verdade, a IA sabe quais dúvidas já ficaram de ser confirmadas
+    ctx.duvidas = [antes["texto"] for antes, depois in zip(mensagens, mensagens[1:])
+                   if antes["autor"] == "lead" and depois["autor"] != "lead" and guarda.prometeu_retorno(depois["texto"])]
     r = await agente.responder(ctx, historico, momento)
     await registrar(r)
     return {"texto": r.texto, "acoes": r.acoes, "humano": r.humano, "encerrado": r.encerrado,

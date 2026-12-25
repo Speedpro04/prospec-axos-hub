@@ -342,6 +342,8 @@ export function textoAcao(a: AcaoSimulada): string {
       return `Agendaria a call${e.quando ? `: ${String(e.quando)}` : ""}${e.canal ? ` por ${String(e.canal)}` : ""}`;
     case "transferir_para_humano":
       return `Passaria para você${motivo}`;
+    case "registrar_duvida":
+      return `Avisaria você da dúvida${typeof e.pergunta === "string" && e.pergunta ? `: ${e.pergunta}` : ""}`;
     case "registrar_optout":
       return `Registraria opt-out${motivo}`;
     case "marcar_perdido":
