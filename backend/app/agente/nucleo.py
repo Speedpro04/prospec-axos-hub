@@ -106,6 +106,7 @@ def _system(campanha: dict, lead: dict, momento: datetime, midias: list[dict] | 
             "marcando_sem_saber": guarda.marcando_sem_saber(historico, produto),
             "disse_ser_ia": guarda.disse_ser_ia(historico),
             "o_que_e": guarda.pergunta_o_que_e(finais) or guarda.respondeu_que_nao_conhece(historico),
+            "nome_atendente": (campanha.get("nome_atendente") or "Marcos").strip(),
         }
     return [
         {"type": "text", "text": bloco_fixo(campanha, midias), "cache_control": {"type": "ephemeral"}},

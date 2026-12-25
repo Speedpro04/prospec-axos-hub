@@ -187,7 +187,7 @@ async def test_oferta_de_horario_diz_o_que_a_ligacao_mostra(montar):
     repo, _, claude, at, _ = montar(*(resposta(texto(oferta)) for _ in range(3)))
     axos = repo.nova_campanha(produto="axos_relatorios", instancia_evolution="axos")
     falas = [{"autor": "ia", "texto": "Sim, sou uma IA e estou fazendo os primeiros contatos. Se quiser, marco uma ligação "
-                                      "de 15 minutos com o Marcos. Qual dia fica melhor para você?"},
+                                      "de 15 minutos com o Marcos. Posso marcar?"},
              {"autor": "lead", "texto": "Sim esta"}]
     r = await simular(repo, at.agente, "m", axos, {}, falas, TERCA)
     assert r["texto"] == ("Ótimo, Paulo! Nela o Marcos te mostra como o laudo sai pronto ainda no campo. "

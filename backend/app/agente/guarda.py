@@ -162,10 +162,12 @@ _HORA = re.compile(r"\b\d{1,2}\s?(h|:\d{2})", re.IGNORECASE)
 # a reação curta do começo da resposta: "Ótimo!", "Que bom, Paulo!"
 _REACAO = re.compile(r"^(?:[ÓO]timo|Que bom|Perfeito|Claro|Combinado|Certo|Fechado|Maravilha|Legal|Show|Beleza)\b[^.!?\d]{0,25}[.!]\s+",
                      re.IGNORECASE)
+_FRASE_COM_LIGACAO = re.compile(r"[^.!?]*\bliga[çc][ãa]o\b[^.!?]*[.!]\s+", re.IGNORECASE)
 
 
 def com_frase_da_ligacao(texto: str, frase: str, historico: list[dict], produto: str | None) -> str:
-    """Põe a frase do que a ligação mostra, depois da reação curta, na oferta de horários que saiu sem ela.
+    """Põe a frase do que a ligação mostra na oferta de horários que saiu sem ela: depois do trecho que fala da
+    ligação ("Marcos é quem faz a ligação. Nela...") ou, se não houver, depois da reação curta.
 
     Fica como está quando não há horário no texto, quando ele já fala do produto ou quando a pessoa já disse a hora.
     """
@@ -173,6 +175,9 @@ def com_frase_da_ligacao(texto: str, frase: str, historico: list[dict], produto:
     if (not frase or not _HORA.search(texto) or (regra and regra.search(_sem_acento(texto)))
             or _HORA.search(falas_finais_do_lead(historico))):
         return texto
+    da_ligacao = _FRASE_COM_LIGACAO.search(texto)
+    if da_ligacao and not _HORA.search(texto[:da_ligacao.end()]):
+        return f"{texto[:da_ligacao.end()].rstrip()} {frase} {texto[da_ligacao.end():]}"
     reacao = _REACAO.match(texto)
     inicio, resto = (reacao.group(0).rstrip(), texto[reacao.end():]) if reacao else ("Ótimo!", texto)
     return f"{inicio} {frase} {resto}"

@@ -237,7 +237,7 @@ def test_pergunta_se_e_ia_recebe_so_a_resposta_do_marcos():
     from datetime import datetime
     from app.agente.guarda import pergunta_se_e_ia
     from app.agente.nucleo import _system
-    from app.agente.prompt import RESPOSTA_SOU_IA
+    from app.agente.prompt import resposta_sou_ia
     for frase in ["Vc é uma IA ?", "você é um robô?", "É robô?", "Isso é um bot?", "vc não é robô não né?", "É IA?",
                   "Estou falando com uma pessoa de verdade?", "tô falando com robô?", "Você é humano?", "É uma IA?",
                   "Oi, é mensagem automática?", "vc é uma inteligência artificial", "Tem alguém aí?", "Marcos é uma pessoa real?",
@@ -248,8 +248,9 @@ def test_pergunta_se_e_ia_recebe_so_a_resposta_do_marcos():
                   "O laudo sai automático?", "Você é a pessoa responsável?", "Minha sócia é uma pessoa ocupada",
                   "Aqui é o João Paulo", "Tenho máquina de ultrassom"]:
         assert not pergunta_se_e_ia(frase), frase
-    fala = RESPOSTA_SOU_IA.format(nome="Marcos")
-    assert fala.startswith("Sim, sou uma IA") and "primeiros contatos" in fala and "ligação" in fala and "vídeo" not in fala
+    fala = resposta_sou_ia("Marcos")
+    assert fala == ("Sim, sou uma IA e estou fazendo os primeiros contatos. Se quiser, marco uma ligação de 15 minutos com o "
+                    "Marcos. Posso marcar?")
     ate_aqui = [{"autor": "ia", "texto": "Bom dia! Aqui é o Marcos. Com quem eu falo?"}, {"autor": "lead", "texto": "Vc é uma IA ?"}]
     for produto in ("axos_relatorios", "programa_atlas"):
         assert problemas(fala, {"produto": produto}, ja_perguntou_nome=True, respondendo_assunto=True, gestao_liberada=False) == []
@@ -257,13 +258,40 @@ def test_pergunta_se_e_ia_recebe_so_a_resposta_do_marcos():
                                                      historico=ate_aqui, nome_perguntado=True))
         assert fala in fixo and "ferramenta de IA" not in fixo
         assert "perguntou se você é uma IA" in variavel and "só cordialidade" not in variavel
+        assert f'"{fala}"' in variavel  # no meio da conversa: sem cumprimento e sem o nome da empresa
+
+
+def test_pergunta_se_e_ia_logo_na_primeira_mensagem():
+    """Texto do Marcos (24/12/2026): quem pergunta antes da apresentação ouve o cumprimento e de onde a IA fala."""
+    from datetime import datetime
+    from app.agente.guarda import disse_ser_ia, marcando_sem_saber, nome_usado_recentemente
+    from app.agente.nucleo import _system
+    fim = "e estou fazendo os primeiros contatos. Se quiser, marco uma ligação de 15 minutos com o Marcos. Posso marcar?"
+    for produto, hora, fala in [
+            ("axos_relatorios", 22, f"Boa noite! Sim, sou uma IA da Axos Relatórios {fim}"),
+            ("axos_relatorios", 9, f"Bom dia! Sim, sou uma IA da Axos Relatórios {fim}"),
+            ("programa_atlas", 15, f"Boa tarde! Sim, sou uma IA do Programa Atlas {fim}")]:
+        perguntou = [{"autor": "lead", "texto": "Boa noite Marcos, me diga se vc é uma IA"}]
+        variavel = _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, hora, 0), historico=perguntou,
+                           nome_perguntado=False)[1]["text"]
+        assert f'"{fala}"' in variavel
+        assert problemas(fala, {"produto": produto}, respondendo_assunto=True, gestao_liberada=False) == []
+        depois = [*perguntou, {"autor": "ia", "texto": fala}, {"autor": "lead", "texto": "Pode"}]
+        assert disse_ser_ia(depois) and marcando_sem_saber(depois, produto) and not nome_usado_recentemente(depois)
+        # daí em diante, o Marcos é outra pessoa: a IA não volta a dizer que é ele
+        seguinte = _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, hora, 0), historico=depois,
+                           nome_perguntado=False)[1]["text"]
+        assert "não se apresente como Marcos" in seguinte and "Quem fala" not in variavel
+        quem = _system({"produto": produto, "objetivo": "marcar"}, {}, datetime(2026, 12, 28, hora, 0), nome_perguntado=True,
+                       historico=[*depois[:2], {"autor": "lead", "texto": "Quem fala?"}])[1]["text"]
+        assert "Por aqui é a IA d" in quem and "Aqui é o Marcos" not in quem
 
 
 def test_quem_marca_sem_conhecer_ouve_o_que_a_ligacao_mostra():
     """Marcos (24/12/2026, "Pode incluir"): o Paulo marcou a ligação sem saber o que é o Axos Relatórios."""
     from datetime import datetime
     from app.agente.nucleo import _system
-    from app.agente.prompt import RESPOSTA_SOU_IA
+    from app.agente.prompt import resposta_sou_ia
 
     def fase(*falas, produto="axos_relatorios", agendado=None):
         historico = [{"autor": "ia" if i % 2 == 0 else "lead", "texto": t} for i, t in enumerate(falas)]
@@ -271,7 +299,7 @@ def test_quem_marca_sem_conhecer_ouve_o_que_a_ligacao_mostra():
                        nome_perguntado=True, agendado=agendado)[1]["text"]
 
     inicio = ["Bom dia! Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?", "Fala com o Paulo", "Prazer, Paulo! Tudo bem por aí?"]
-    sou_ia = RESPOSTA_SOU_IA.format(nome="Marcos")
+    sou_ia = resposta_sou_ia("Marcos")
     aceitou = fase(*inicio, "Vc é uma IA", sou_ia, "Sim esta")
     assert '"Nela o Marcos te mostra como o laudo sai pronto ainda no campo."' in aceitou
     # a fase normal continua lá, para quem não quer marcar agora
@@ -299,6 +327,10 @@ def test_oferta_de_horario_sem_a_frase_da_ligacao_e_completada():
     assert completa("Terça tem horário às 15h, no dia 29. Fica bom para você?") == (
         f"Ótimo! {frase} Terça tem horário às 15h, no dia 29. Fica bom para você?")
     assert completa("Hoje é véspera de Natal. Prefere segunda às 10h?").startswith(f"Ótimo! {frase} Hoje é")
+    # se o texto já fala da ligação, a frase vem logo depois ("Quem é Marcos?", simulação de 24/12/2026)
+    assert completa("Marcos é o vendedor, quem faz a ligação de 15 minutos. Prefere segunda às 10h?", "Quem é Marcos?") == (
+        f"Marcos é o vendedor, quem faz a ligação de 15 minutos. {frase} Prefere segunda às 10h?")
+    assert completa("Segunda às 10h, por ligação. Fica bom?") == f"Ótimo! {frase} Segunda às 10h, por ligação. Fica bom?"
     for igual in (f"Ótimo! {frase} Prefere segunda às 10h?", "Que bom! Fico à disposição."):
         assert completa(igual) == igual  # já tem a frase; não oferece horário
     for hora in ("Terça às 14:30", "Pode ser 14h"):  # quem já disse a hora só ouve a confirmação

@@ -11,6 +11,7 @@ from collections.abc import Collection
 from datetime import datetime
 
 from app.agente.calendario import DIAS_SEMANA, agenda_para_o_prompt, por_extenso, proximos_dias_uteis
+from app.agente.guarda import saudacao
 from app.midia_info import para_o_prompt
 
 NOME_PRODUTO = {
@@ -52,9 +53,17 @@ TESTE_GRATIS = {
 
 
 # "Você é uma IA?" (Marcos, 24/12/2026): diz que sim, que faz os primeiros contatos, e oferece marcar uma ligação (sem
-# vídeo), sem revelar mais nada nem emendar outro assunto.
-RESPOSTA_SOU_IA = ("Sim, sou uma IA e estou fazendo os primeiros contatos. Se quiser, marco uma ligação de 15 minutos com o "
-                   "{nome}. Qual dia fica melhor para você?")
+# vídeo), sem revelar mais nada nem emendar outro assunto. Texto dele: quem pergunta antes de a IA se apresentar ouve
+# também o cumprimento e de onde ela fala; no meio da conversa, a pessoa já sabe.
+_SOU_IA = ("Sim, sou uma IA{de_onde} e estou fazendo os primeiros contatos. Se quiser, marco uma ligação de 15 minutos com "
+           "o {nome}. Posso marcar?")
+
+
+def resposta_sou_ia(nome: str, produto: str | None = None, primeira_fala_em: datetime | None = None) -> str:
+    """A resposta para "você é uma IA?". Com `primeira_fala_em` (a hora), a versão de quem ainda não se apresentou."""
+    if primeira_fala_em is None:
+        return _SOU_IA.format(de_onde="", nome=nome)
+    return f"{saudacao(primeira_fala_em)}! " + _SOU_IA.format(de_onde=f" {apresentacao(produto)}", nome=nome)
 
 
 # O que a ligação mostra, dito antes dos horários a quem quer marcar sem ter ouvido falar do produto (Marcos, 24/12/2026:
@@ -166,8 +175,8 @@ em uma frase, sem listar recursos e sem explicar o funcionamento por inteiro. De
 para a conversa de 15 minutos (por exemplo: "isso vale a pena ver funcionando, te mostro ao vivo"). Os fatos do \
 playbook servem para responder com precisão, não para despejar na conversa.
 - Sem emojis, sem markdown, sem listas, sem asteriscos.
-- Se a pessoa perguntar se você é robô, IA ou mensagem automática, não negue. Responda só isto: \
-"{RESPOSTA_SOU_IA.format(nome=nome)}" Não explique como funciona, não fale em vídeo e não emende outro assunto nem \
+- Se a pessoa perguntar se você é robô, IA ou mensagem automática, não negue. Responda só isto (ou o texto que a "Fase \
+da conversa" trouxer para essa pergunta): "{resposta_sou_ia(nome)}" Não explique como funciona, não fale em vídeo e não emende outro assunto nem \
 pergunta sobre a empresa. Se a conversa com {nome} já estiver marcada, diga só a primeira frase e que a conversa é com ele. \
 Nunca diga que é humano nem invente detalhes pessoais (onde está, o que está fazendo, família).
 {regra_nome}{regra_escopo}{regra_site}
@@ -281,7 +290,7 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                    cumprimentou: bool = False, cita: bool = False, o_que_e: bool = False,
                    retomada: bool = False, teste_citado: bool = False, ocupados: Collection[datetime] = (),
                    agendado: dict | None = None, quem_e: bool = False, perguntou_ia: bool = False,
-                   marcando_sem_saber: bool = False, disse_ser_ia: bool = False) -> str:
+                   marcando_sem_saber: bool = False, disse_ser_ia: bool = False, nome_atendente: str = "Marcos") -> str:
     # O nome do cadastro fica de fora de propósito (Marcos, 21/12/2026): pode ser da empresa ou de outra pessoa
     # que usa o aparelho. A IA pergunta uma única vez e usa só o nome que a pessoa disser.
     campos = [
@@ -299,13 +308,14 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
             "horário, diga qual é. Só se ela pedir para mudar, combine outro")))
     elif perguntou_ia:
         campos.append(("Fase da conversa", (
-            "a pessoa perguntou se você é uma IA. Responda só isso, com o texto que está em \"Como escrever\" para essa "
-            "pergunta, como está. Nesta mensagem, não fale do produto, não pergunte o nome nem nada da empresa. Só se ela "
-            "perguntou outra coisa junto, responda também, em uma frase. O assunto continua na próxima mensagem")))
+            "a pessoa perguntou se você é uma IA. Responda só isso, com este texto, como está: "
+            f"\"{resposta_sou_ia(nome_atendente, produto, None if trocas else momento)}\" "
+            "Nesta mensagem, não fale do produto, não pergunte o nome nem nada da empresa. Só se ela perguntou outra coisa "
+            "junto, responda também, em uma frase. O assunto continua na próxima mensagem")))
     elif trocas is not None:
         fase = _fase(trocas, assunto_puxado, nome_perguntado, produto, site, site_enviado, puxou_agora,
                      perguntou_conhece, cumprimentou, cita, o_que_e, retomada, teste_citado)
-        if quem_e and nome_perguntado:  # "quem é?" logo depois da abertura (simulação de 24/12/2026)
+        if quem_e and nome_perguntado and not disse_ser_ia:  # "quem é?" logo depois da abertura (simulação de 24/12/2026)
             fase += (f'. A pessoa perguntou quem é você: comece respondendo isso ("Aqui é o Marcos, {apresentacao(produto)}"), '
                      "mesmo que já tenha dito, e não pergunte o nome dela")
             if trocas < FALAS_ENTRADA_SUAVE and not assunto_puxado:
@@ -321,6 +331,14 @@ def bloco_variavel(lead: dict, momento: datetime, trocas: int | None = None,
                     "se ela pedir, sem perguntar), e só confirme, sem essa frase. (3) Não quer marcar agora ou falou de "
                     f"outra coisa: siga a fase normal, que é: {fase}")
         campos.append(("Fase da conversa", fase))
+    if disse_ser_ia and not perguntou_ia:  # na simulação de 24/12/2026: "Quem é Marcos?", "quem fala por aqui é o Marcos"
+        agora = (f"A pessoa perguntou quem fala: comece por \"Por aqui é a IA {apresentacao(produto)}\" e diga que quem faz a "
+                 f"ligação é o {nome_atendente}. " if quem_e else "")
+        campos.append(("Quem fala", (
+            f"{agora}Nesta conversa você já disse que é uma IA, e isto vale mais do que a regra de escrever como {nome_atendente}: não "
+            f"se apresente como {nome_atendente} nem diga que é ele. Fale dele na terceira pessoa (\"o {nome_atendente} te "
+            f"mostra\", nunca \"eu te mostro\"). Se perguntarem quem é o {nome_atendente}, diga que é o vendedor, quem faz a "
+            "ligação de 15 minutos. Não repita que é uma IA, a não ser que perguntem")))
     if nome_perguntado is not None:
         situacao = ("você já perguntou nesta conversa; use o nome que a pessoa disse e, se ela não disse, siga sem "
                     "nome. Não pergunte de novo") if nome_perguntado else (
