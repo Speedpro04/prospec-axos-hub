@@ -180,6 +180,9 @@ const ROTEIROS: Roteiro[] = [
       [90, "ev", "respondeu"],
       [90, "ev", "etapa", { de: "topo", para: "meio" }],
       [89, "ia", "Legal. Quantos laudos vocês fazem por mês, mais ou menos?"],
+      [30, "lead", "Uns 40. Vocês integram com o SAP?"],
+      [30, "ev", "duvida", { pergunta: "O Axos Relatórios integra com o SAP que a empresa usa?" }],
+      [29, "ia", "Vou confirmar essa integração e já te retorno. Enquanto isso, como vocês fazem o laudo hoje: no papel, na planilha ou em algum sistema?"],
     ],
   },
   {

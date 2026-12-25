@@ -238,6 +238,8 @@ export interface TextoEvento {
   texto: string;
   /** mudança de etapa: aparece em dourado no chat */
   etapa?: Etapa;
+  /** pergunta que espera resposta do Marcos: aparece em um cartão de destaque no chat */
+  duvida?: string;
 }
 
 const doPainel = (ev: Evento) => ev.dados.origem === "painel";
@@ -284,7 +286,7 @@ export function textoEvento(ev: Evento, onde: "chat" | "ficha"): TextoEvento | n
     case "handoff":
       return { texto: motivo ? `Transferido para você: ${motivo}` : "Transferido para você" };
     case "duvida":
-      return { texto: `Dúvida para você confirmar: ${dado(ev, "pergunta")} A IA segue a conversa.` };
+      return { texto: `Dúvida para você confirmar: ${dado(ev, "pergunta")} A IA segue a conversa.`, duvida: dado(ev, "pergunta") };
     case "devolvida_ia":
       return { texto: "Devolvida à IA" };
     case "recomecada_ia":

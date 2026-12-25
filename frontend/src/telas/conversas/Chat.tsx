@@ -1,4 +1,4 @@
-import { ArrowLeft, Ellipsis, ExternalLink, Flag, History, PanelRight, Paperclip, Send } from "lucide-react";
+import { ArrowLeft, CircleQuestionMark, Ellipsis, ExternalLink, Flag, History, PanelRight, Paperclip, Send } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Botao } from "../../componentes/ui/Botao";
 import { ErroCarga, Esqueleto } from "../../componentes/ui/Estados";
@@ -89,6 +89,20 @@ function Balao({ m }: { m: Mensagem }) {
 
 function LinhaEvento({ item }: { item: Extract<ItemChat, { tipo: "evento" }> }) {
   const { texto, evento } = item;
+  if (texto.duvida) {
+    return (
+      <div role="note" className="flex w-full max-w-[85%] items-start gap-2 self-center rounded-axos border border-ouro bg-cartao px-3 py-2">
+        <CircleQuestionMark size={18} strokeWidth={TRACO} aria-hidden="true" className="mt-0.5 shrink-0 text-ouro" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="m-0 text-sm font-semibold text-ouro">Dúvida para você confirmar</p>
+          <p className="m-0 text-base [overflow-wrap:anywhere]">{texto.duvida}</p>
+          <p className="m-0 text-xs text-suave">
+            A IA segue a conversa. Para responder ao contato, clique em Assumir. · {hora(evento.criado_em)}
+          </p>
+        </div>
+      </div>
+    );
+  }
   const deEtapa = texto.etapa === "meio" || texto.etapa === "final";
   return (
     <p className={`m-0 flex items-center gap-2 self-center text-center text-xs ${deEtapa ? "font-semibold text-ouro" : "text-suave"}`}>

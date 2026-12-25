@@ -201,7 +201,7 @@ Checagens automáticas, com ícone e texto (nunca só cor): **em ordem** (verde)
   - lead à esquerda (fundo azul-claro `#98C9F2`);
   - IA à direita (fundo branco, com o rótulo pequeno "IA");
   - Marcos à direita (fundo branco com borda dourada, rótulo "Você").
-- **Linhas de evento** centralizadas, em texto pequeno e secundário: "IA registrou qualificação", "Call agendada para 19/12 às 15h", "Transferido para você: pediu preço". É assim que o Marcos vê tudo o que a IA fez.
+- **Linhas de evento** centralizadas, em texto pequeno e secundário: "IA registrou qualificação", "Call agendada para 19/12 às 15h", "Transferido para você: pediu preço". É assim que o Marcos vê tudo o que a IA fez. **Dúvida para você confirmar** (Marcos, 25/12/2026) não é linha: é um cartão com borda dourada, a pergunta em tamanho normal e o lembrete de clicar em Assumir para responder.
 - Separador de data entre os dias.
 - Campo de mensagem:
   - em modo **IA**, fica bloqueado com o aviso "A IA está conduzindo. Assuma para escrever." e o botão Assumir;

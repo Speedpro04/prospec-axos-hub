@@ -90,6 +90,8 @@ describe("eventos", () => {
     expect(textoEvento(ev("duvida", { pergunta: "Integra com o SAP?" }), "chat")?.texto).toBe(
       "Dúvida para você confirmar: Integra com o SAP? A IA segue a conversa.",
     );
+    expect(textoEvento(ev("duvida", { pergunta: "Integra com o SAP?" }), "chat")?.duvida).toBe("Integra com o SAP?"); // cartão de destaque
+    expect(textoEvento(ev("handoff", { motivo: "pediu preço" }), "chat")?.duvida).toBeUndefined();
     expect(textoEvento(ev("recomecada_ia", { modo_anterior: "humano" }), "chat")?.texto).toBe(
       "Recomeçada com a IA: daqui para baixo ela começa do zero",
     );
