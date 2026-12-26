@@ -531,6 +531,76 @@ def test_respostas_de_certificacao_passam_pelos_guardrails():
     assert "já está toda pronta para as futuras certificações" not in roteiro
 
 
+def test_nao_se_corrige_no_meio_da_mensagem_nem_troca_a_norma():
+    # simulação de 26/12/2026
+    from app.agente.guarda import problemas
+    axos = {"produto": "axos_relatorios"}
+    erros = problemas("Estamos preparando nosso sistema de gestão com base na ISO 9001 e na ISO 9712... perdão, na ISO/IEC "
+                      "27001 e na ISO 9001.", axos)
+    assert any("se corrige" in e for e in erros) and any("troca a norma" in e for e in erros)
+    for t in ["Atendemos 15, ou melhor, 16 métodos.", "É na ISO 9712... Desculpa, na 27001.", "São 15 métodos. Perdão, são 16.",
+              "Nosso sistema de gestão segue a ISO 9712."]:
+        assert problemas(t, axos), t
+    for t in ["Peço perdão pelo incômodo, Henrique.", "Entendido, Henrique, me desculpa pelo incômodo.",
+              "Perdão pela demora! Vou confirmar isso e te retorno.", "Isso quer dizer que o laudo não muda.",
+              "O sistema de gestão se baseia na ISO/IEC 27001 e na ISO 9001. O inspetor tem a ISO 9712.",
+              "Nosso sistema de gestão está em preparação, e o certificado do inspetor é o da ISO 9712.",
+              "Hoje, não... mas o laudo já sai com QR Code."]:
+        assert problemas(t, axos) == [], t
+
+
+def test_faz_sentido_nao_se_repete_na_conversa():
+    from app.agente.guarda import sem_fecho_repetido
+    antes = [{"autor": "ia", "texto": "Sim, serve. Faz sentido para a operação de vocês?"}, {"autor": "lead", "texto": "Sim"}]
+    texto = "Não temos data para prometer. Isso faz sentido para vocês?"
+    assert sem_fecho_repetido(texto, antes) == "Não temos data para prometer."
+    assert sem_fecho_repetido(texto, []) == texto  # a primeira vez pode
+    assert sem_fecho_repetido(texto, [{"autor": "lead", "texto": "Faz sentido?"}]) == texto  # quem disse foi o contato
+    for outro in ["Faz sentido para vocês?", "Não temos data. O seu contrato pede essa norma?", "Faz sentido sim! Te mostro como?"]:
+        assert sem_fecho_repetido(outro, antes) == outro
+
+
+def test_pergunta_que_a_pessoa_nao_respondeu_nao_se_repete_na_hora():
+    # simulação de 26/12/2026: "Quais métodos de ensaio vocês fazem hoje?" saiu em quatro respostas seguidas
+    from app.agente.guarda import sem_fecho_repetido
+    ia, lead = (lambda t: {"autor": "ia", "texto": t}), (lambda t: {"autor": "lead", "texto": t})
+    antes = [ia("Não. A certificação é da sua empresa. Vocês fazem quais métodos de ensaio hoje?"), lead("E a LGPD?")]
+    assert sem_fecho_repetido("Não temos selo de LGPD. Quais métodos de ensaio vocês fazem hoje?", antes) == "Não temos selo de LGPD."
+    assert sem_fecho_repetido("Não temos selo de LGPD. Quantos inspetores emitem laudo aí?", antes).endswith("laudo aí?")
+    papel = [ia("Ninguém garante isso. Hoje vocês fazem o laudo em papel, planilha ou Word?"), lead("E a LGPD?")]
+    assert sem_fecho_repetido("Temos política. Como vocês fazem o laudo hoje, em papel, planilha ou Word?", papel) == "Temos política."
+    for sem_sinal in ["serve pra nr13", "da pra alterar o laudo depois", "como o contratante confere", "e quando sai", "vcs tem iso"]:
+        assert sem_fecho_repetido("Sim. Quais métodos de ensaio vocês fazem hoje?", [antes[0], lead(sem_sinal)]) == "Sim.", sem_sinal
+    # a pessoa não perguntou nada: a pergunta pode voltar, senão a conversa morre
+    for resposta in ["Entendi", "legal", "a gente usa word", "ta bom"]:
+        assert sem_fecho_repetido("Legal! Quais métodos de ensaio vocês fazem hoje?", [antes[0], lead(resposta)]).endswith("hoje?")
+    # oferta de horário não é repetição, e a pergunta antiga pode voltar mais adiante
+    hora = [ia("Te mostro em 15 minutos. Prefere segunda às 10h ou terça às 15h?"), lead("É por vídeo?")]
+    assert sem_fecho_repetido("Pode ser. Prefere segunda às 10h ou terça às 15h?", hora).endswith("15h?")
+    longe = [antes[0], lead("a?"), ia("b."), lead("c?"), ia("d."), lead("e?"), ia("f."), lead("g?")]
+    assert sem_fecho_repetido("Sim. Quais métodos de ensaio vocês fazem hoje?", longe).endswith("hoje?")
+
+
+def test_nome_nao_se_repete_em_mensagens_seguidas():
+    from app.agente.guarda import sem_nome_repetido
+    ia, lead = (lambda t: {"autor": "ia", "texto": t}), (lambda t: {"autor": "lead", "texto": t})
+    antes = [ia("Com quem eu falo?"), lead("henrique, uso word"), ia("Não temos data, Henrique."), lead("Serve pra NR-13?")]
+    for frase, certo in [("Serve sim, Henrique, para registrar.", "Serve sim, para registrar."), ("Sim, Henrique. Os dados sobem.", "Sim. Os dados sobem."),
+                         ("Isso é com a equipe, Henrique: vou confirmar.", "Isso é com a equipe: vou confirmar."),
+                         ("Henrique, os dados sobem sozinhos.", "Os dados sobem sozinhos."), ("Boa pergunta, Henrique!", "Boa pergunta!"),
+                         # estes ficam
+                         ("Boa noite, Henrique! Podemos continuar?", None), ("Prazer, Henrique!", None),
+                         ("Você já conhece o Axos Relatórios, Henrique?", None), ("Fazem em papel, planilha, Word?", None),
+                         ("O Henrique da qualidade confere.", None)]:
+        assert sem_nome_repetido(frase, antes) == (certo or frase), frase
+    # saiu há três mensagens: pode voltar; nome que a pessoa não disse: não mexe
+    longe = [*antes[:3], lead("a"), ia("b."), lead("c"), ia("d."), lead("e")]
+    assert sem_nome_repetido("Sim, Henrique.", longe) == "Sim, Henrique."
+    assert sem_nome_repetido("Sim, Paulo.", [ia("Certo, Paulo."), lead("ok")]) == "Sim, Paulo."
+    word = [ia("Usam papel, planilha, Word?"), lead("word"), ia("Certo, Word."), lead("sim")]
+    assert sem_nome_repetido("Vocês usam papel, Word.", word) == "Vocês usam papel, Word."
+
+
 def test_pergunta_de_lgpd_sobre_o_produto_nao_e_pedido_de_saida():
     from app.agente.prompt import bloco_fixo
     texto = bloco_fixo({"produto": "axos_relatorios", "objetivo": "marcar 15 minutos", "roteiro": "x"})

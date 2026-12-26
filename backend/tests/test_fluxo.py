@@ -96,6 +96,31 @@ async def test_transferencia_que_o_proprio_motivo_nega_nao_para_a_ia(montar):
     assert "Nada foi transferido" in str(claude.chamadas[1]["messages"][-1]["content"])
 
 
+async def test_duvida_registrada_nao_transfere_a_conversa_junto(montar):
+    # Simulação de 26/12/2026: o pedido de questionário de segurança registrou a dúvida e também tirou a IA da conversa.
+    from app.agente.ferramentas import _TRANSFERENCIA_REAL, _motivo_limpo as limpo
+    duvida = ferramenta("registrar_duvida", {"pergunta": "Pode responder um questionário de segurança?"})
+    fala = "Vou confirmar isso e te retorno."
+    repo, evo, claude, at, camp = montar(
+        resposta(duvida),
+        resposta(ferramenta("transferir_para_humano", {"motivo": "Questionário de segurança é com a equipe", "urgencia": "normal"})),
+        resposta(texto(fala)),
+    )
+    lead = repo.novo_lead(camp["id"], TESTE, status="respondeu")
+    await at.receber(recebida("Preciso que respondam um questionário de segurança", "E1"))
+    await at.aguardar_pendentes()
+    assert (await repo.obter_ou_criar_conversa(lead["id"]))["modo"] == "ia"
+    assert [m["texto"] for m in evo.enviadas if m["telefone"] == TESTE] == [fala]
+    avisos = [m["texto"] for m in evo.enviadas if m["telefone"] == MARCOS]
+    assert len(avisos) == 1 and avisos[0].startswith("Dúvida para você confirmar")
+    for motivo in ["Pediu preço e quer negociar", "Contato quer falar com uma pessoa agora", "Reclamação do atendimento",
+                   "Assunto jurídico", "Pronto para fechar", "Pediu atendente humano", "Quer falar com o Marcos"]:
+        assert _TRANSFERENCIA_REAL.search(limpo(motivo)), motivo
+    for motivo in ["Questionário de segurança é com a equipe", "Contato perguntou em que país ficam os dados",
+                   "Dúvida sobre integração com o SAP"]:
+        assert not _TRANSFERENCIA_REAL.search(limpo(motivo)), motivo
+
+
 async def test_resposta_vazia_depois_da_ferramenta_pede_o_texto_de_novo(montar):
     # Simulação de 22/12/2026: o modelo registrou a qualificação e encerrou sem escrever; o contato ficaria sem resposta.
     quali = ferramenta("registrar_qualificacao", {"respostas": [], "score": 50, "resumo": "Paulo, 40 barcos."})

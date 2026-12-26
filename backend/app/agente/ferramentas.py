@@ -33,6 +33,15 @@ _TRANSFERENCIA_NEGADA = re.compile(
     r"|^\W*(nao|nenhum)\s+-|\bignor\w+ (esta|essa) (chamada|ferramenta|transferencia)\b")
 
 
+# Os motivos de verdade para passar a conversa. Dúvida já registrada na mesma resposta não é um deles (26/12/2026: um
+# pedido de questionário de segurança registrou a dúvida e, junto, tirou a IA da conversa).
+_TRANSFERENCIA_REAL = re.compile(
+    r"\b(preco\w*|valor(es)?|custos?|pagamento|orcamento|proposta|negoci\w+|desconto\w*|reclam\w+|insatisf\w+|juridic\w+|"
+    r"advogad\w+|process(o|ar) judicial|ofens\w+|ofend\w+|xing\w+|agress\w+|fechar|fechamento|contratar|assinar o plano)\b|"
+    r"\b(falar|conversar|atendimento|contato|ligacao)\b.{0,20}\b(pessoa|alguem|humano|atendente|marcos|vendedor|responsavel)\b|"
+    r"\b(pediu|quer|pede|exige)\b.{0,15}\b(humano|atendente|uma pessoa)\b")
+
+
 def _motivo_limpo(motivo: object) -> str:
     """Minúsculas, sem acento e com o travessão virando hífen ("Não — apenas conduzindo")."""
     texto = re.sub(r"[\u2012-\u2015]", "-", str(motivo or ""))
@@ -269,6 +278,11 @@ async def executar(nome: str, entrada: dict, ctx: Contexto) -> str:
             log.warning("Transferência sem motivo real, ignorada: %s", entrada.get("motivo"))
             return ("Nada foi transferido: o próprio motivo diz que não é caso de transferência. Siga a conversa com o "
                     "contato, sem comentar isso com ele, e não chame esta ferramenta sem motivo real.")
+        if (any(a.get("ferramenta") == "registrar_duvida" for a in ctx.acoes)
+                and not _TRANSFERENCIA_REAL.search(_motivo_limpo(entrada.get("motivo")))):
+            log.warning("Transferência por causa de dúvida já registrada, ignorada: %s", entrada.get("motivo"))
+            return ("Nada foi transferido: a dúvida já está com o Marcos, e a conversa continua com você. Escreva a mensagem "
+                    "para o contato, sem comentar isso com ele.")
 
     if nome == "agendar_call":
         return await _agendar(entrada, ctx)

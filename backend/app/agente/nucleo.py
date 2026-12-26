@@ -278,6 +278,7 @@ class Agente:
                     if motivo:
                         return Resultado(None, ctx.acoes, humano=True, encerrado=ctx.encerrado,
                                          motivo_parada=motivo, uso=uso_total, custo_usd=custo)
+                    texto = guarda.sem_nome_repetido(guarda.sem_fecho_repetido(texto, historico), historico)
                     # a instrução da fase falhou em umas 15% das simulações: o código garante a frase, sem outra chamada
                     marcou = ctx.agendado or any(a.get("ferramenta") == "agendar_call" for a in ctx.acoes)
                     if not marcou and guarda.marcando_sem_saber(historico, produto):

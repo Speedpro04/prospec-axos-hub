@@ -255,7 +255,8 @@ def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produ
         puxou_agora = entrada = False
     elif gestao_liberada:
         partes = [f"assunto profissional, perguntas sobre a gestão da empresa: já pode perguntar ({gestao}), uma por "
-                  "mensagem, e depois convidar para a conversa de 15 minutos"]
+                  "mensagem, e depois convidar para a conversa de 15 minutos. Se ela não respondeu a sua última pergunta e "
+                  "perguntou outra coisa, responda sem repetir a pergunta: faça outra ou termine na resposta"]
         if produto in TESTE_GRATIS and not teste_citado:  # Marcos, 22/12/2026
             partes.append(f"Quando fizer esse convite, conte também que {TESTE_GRATIS[produto]}")
     elif entrada:
@@ -266,8 +267,9 @@ def _fase(trocas: int, assunto_puxado: bool, nome_perguntado: bool | None, produ
             partes.append("Se ela não disse o nome, tudo bem: siga sem ele, sem perguntar com quem você fala")
     else:
         partes = [f"assunto profissional, conversa sobre o {nome}: siga pelo que a pessoa disse (se ela já conhece, o "
-                  "que achou; se não conhece, o essencial em uma frase, com mistério) e termine com uma pergunta leve "
-                  f"sobre o {nome}, como o que ela achou ou se faz sentido para a empresa dela"]
+                  "que achou; se não conhece, o essencial em uma frase, com mistério) e, se couber, termine com uma pergunta "
+                  f"curta sobre o {nome}, ligada ao que ela acabou de dizer. Não feche com pergunta genérica (\"faz sentido "
+                  "para vocês?\") nem repita uma pergunta que você já fez: sem uma boa pergunta, termine na resposta"]
     if puxou_agora:
         partes.append("A pessoa perguntou do assunto: responda o que ela perguntou, em uma frase e com mistério, e siga "
                       "nele, sem voltar para conversa de cordialidade")

@@ -34,6 +34,12 @@ _UNIDADE = {"axos_relatorios": re.compile(r"\b(laudos?|relatorios?|ensaios?|insp
 _DESCONTO = re.compile(r"\bdesconto\b|\bgr[aá]tis para sempre\b", re.IGNORECASE)
 _PORCENTAGEM = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(com|online|net|org|io|app)(\.br)?\b\S*)", re.IGNORECASE)
+# A IA se corrigindo no meio da mensagem ("na ISO 9712... perdão, na ISO/IEC 27001", simulação de 26/12/2026).
+_SE_CORRIGE = re.compile(
+    r"(\.{2,}|[,;(-])\s*(perdao|digo|ou melhor|melhor dizendo|quero dizer|corrigindo|me corrijo)\s*[,:]|"
+    r"\.{2,}\s*(desculp[ae]\w*|opa|ops)\b|\bme corrijo\b|(^|[.!?]\s+)(perdao|corrigindo|ou melhor)[,:]\s+(na?|no|a|o|e|eh|sao)\b")
+# A ISO 9712 é do inspetor; o sistema de gestão da Axos se baseia na ISO/IEC 27001 e na ISO 9001.
+_NORMA_TROCADA = re.compile(r"\bsistema de gestao(?:(?!inspetor)[^.!?])*\b9712\b")
 # "suporte@axosrelatorios.com" tem o domínio do site, mas não é o site (25/12/2026).
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
@@ -87,6 +93,47 @@ def sem_pergunta_do_nome(texto: str) -> str:
     """O texto sem a frase que pergunta o nome ("Aqui é o Marcos, da Axos Relatórios. Com quem eu falo?")."""
     frases = re.split(r"(?<=[.!?])\s+|\n+", texto.strip())
     return " ".join(f for f in frases if not pergunta_nome(f)).strip()
+
+
+_FECHO_GENERICO = re.compile(r"\b(faz|fazem|faria|fez) (algum )?sentido\b[^.!?]*\?")
+
+
+# Palavras que não dizem do que é a pergunta ("Quais métodos vocês fazem hoje?" e "Vocês fazem quais métodos aí?").
+_PALAVRA_VAZIA = frozenset("voce voces hoje mais menos para pelo pela isso esse essa este esta aqui ainda agora entao tambem".split())
+_FALA_DE_DIA = re.compile(r"\b\d{1,2}\s?(h|:\d{2})|\b(segunda|terca|quarta|quinta|sexta|amanha|horario|marcar)\b")
+JANELA_REPETICAO = 3  # mensagens da IA para trás
+# No WhatsApp muita gente pergunta sem o "?": "serve pra nr13", "da pra alterar o laudo depois".
+_PARECE_PERGUNTA = re.compile(
+    r"\?|^\W*((e|mas|ta|ok|entao|legal)\W+)*((vcs|voces|vc|voce)\s+)?(tem|serve|atende|funciona|da (pra|para)|precisa|como|"
+    r"quanto|quantos|quantas|quando|qual|quais|onde|quem|por ?que|pq|se eu|integra|aceita|posso)\b", re.MULTILINE)
+
+
+def _assunto_da_pergunta(pergunta: str) -> frozenset[str]:
+    return frozenset(p[:5] for p in re.findall(r"[a-z]{4,}", _sem_acento(pergunta)) if p not in _PALAVRA_VAZIA)
+
+
+def _mesma_pergunta(a: str, b: str) -> bool:
+    x, y = _assunto_da_pergunta(a), _assunto_da_pergunta(b)
+    return len(x & y) >= 2 and len(x & y) / len(x | y) >= 0.6
+
+
+def sem_fecho_repetido(texto: str, historico: list[dict]) -> str:
+    """Tira a pergunta do fim quando ela só repete a conversa (simulações de 26/12/2026).
+
+    Dois casos: o "Faz sentido para a operação de vocês?" que já saiu antes; e a pergunta que a IA fez há pouco, quando a
+    pessoa não respondeu e perguntou outra coisa. Se a pessoa não perguntou nada, a pergunta fica: sem ela, a conversa
+    morreria. Oferta de horário também fica.
+    """
+    frases = re.split(r"(?<=[.!?])\s+", texto.strip())
+    ultima = frases[-1]
+    if len(frases) < 2 or not ultima.endswith("?"):
+        return texto
+    da_ia = [m.get("texto") or "" for m in historico if m.get("autor") == "ia"]
+    repete = bool(_FECHO_GENERICO.search(_sem_acento(ultima))) and any(_FECHO_GENERICO.search(_sem_acento(x)) for x in da_ia)
+    if not repete and _PARECE_PERGUNTA.search(_sem_acento(falas_finais_do_lead(historico))) and not _FALA_DE_DIA.search(_sem_acento(ultima)):
+        feitas = [f for x in da_ia[-JANELA_REPETICAO:] for f in re.split(r"(?<=[.!?])\s+", x.strip()) if f.endswith("?")]
+        repete = any(_mesma_pergunta(ultima, f) for f in feitas)
+    return texto.strip()[:-len(ultima)].rstrip() if repete else texto
 
 
 # "Quem é?", "quem fala?", "é de onde?": muita gente responde assim à primeira mensagem de um número desconhecido.
@@ -220,6 +267,36 @@ def nome_usado_recentemente(historico: list[dict]) -> bool:
     """Se uma das duas últimas falas do Marcos (IA ou ele mesmo) chamou a pessoa pelo nome."""
     falas = [m.get("texto") or "" for m in historico if m.get("autor") in ("ia", "humano")][-2:]
     return any(_sem_acento(nome) not in _NAO_SAO_NOMES for fala in falas for nome in _VOCATIVO.findall(fala))
+
+
+_COISAS = frozenset("word excel sap google drive abendi inmetro autocad access outlook".split())
+_CUMPRIMENTO_ANTES = re.compile(r"\b(bom dia|boa tarde|boa noite|oi|ola|opa|prazer)$")
+
+
+def sem_nome_repetido(texto: str, historico: list[dict]) -> str:
+    """Tira o nome da pessoa quando ele já saiu numa das duas últimas mensagens (Marcos, 21/12/2026: "não precisamos ser
+    repetitivo"). A instrução sozinha falhava em conversa longa: "Não, Henrique", "Sim, Henrique" em quase toda resposta.
+
+    Só mexe num nome que a própria pessoa escreveu. Cumprimento ("Boa noite, Maria!") e a pergunta "Você já conhece o
+    Programa Atlas, Maria?" levam o nome sempre.
+    """
+    falas = [m.get("texto") or "" for m in historico if m.get("autor") in ("ia", "humano")][-2:]
+    ditas = {p for m in historico if m.get("autor") == "lead" for p in re.findall(r"[a-z]+", _sem_acento(m.get("texto") or ""))}
+    nomes = {_sem_acento(n) for f in falas for n in _VOCATIVO.findall(f)} & ditas - _NAO_SAO_NOMES - _COISAS
+
+    def tirar(m: re.Match) -> str:
+        antes, depois = texto[:m.start()], texto[m.end():]
+        if (_sem_acento(m.group(1)) not in nomes or _CUMPRIMENTO_ANTES.search(_sem_acento(antes))
+                or (depois.startswith("?") and re.search(r"\bconhece\b[^.!?]*$", _sem_acento(antes)))):
+            return m.group(0)
+        return ""
+
+    novo = re.sub(r",\s+([A-ZÀ-Ý][a-zà-ÿ]{2,})(?=\s*[,.!?:;])", tirar, texto)
+    comeco = re.match(r"([A-ZÀ-Ý][a-zà-ÿ]{2,}),\s+(?=\w)", novo)
+    if comeco and _sem_acento(comeco.group(1)) in nomes:
+        novo = novo[comeco.end():]
+        novo = novo[:1].upper() + novo[1:]
+    return novo
 
 
 # Assunto puxado pelo contato: pergunta do produto, do motivo do contato, de como funciona ou do preço. A partir daí
@@ -489,6 +566,13 @@ def problemas(texto: str, campanha: dict, primeira: bool = False, ja_perguntou_n
     if _INTERNO.search(texto):
         erros.append("fala do funcionamento interno ou da tecnologia usada (ferramentas, roteiro, instruções, "
                      "modelo de IA, sistemas); isso é sigiloso, escreva só para o contato")
+    simples = _sem_acento(texto)
+    if _SE_CORRIGE.search(simples):
+        erros.append("se corrige no meio da mensagem (\"perdão\", \"ou melhor\"); escreva direto a informação certa, sem "
+                     "mostrar o engano")
+    if _NORMA_TROCADA.search(simples):
+        erros.append("troca a norma: o sistema de gestão da empresa se baseia na ISO/IEC 27001 e na ISO 9001; a ISO 9712 é o "
+                     "certificado do inspetor")
     produto = campanha.get("produto")
     if produto == "programa_atlas" and re.search(r"\byachts?\b", _sem_acento(_LINK.sub(" ", texto))):
         erros.append('escreve "Yachts"; o nome é sempre "Programa Atlas"')
