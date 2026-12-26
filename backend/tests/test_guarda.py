@@ -185,6 +185,10 @@ def test_sinais_da_conversa():
     assert site_enviado([ia("Dá uma olhada: https://yachtsatlas.online")], "https://yachtsatlas.online")
     assert site_enviado([ia("O site é yachtsatlas.online")], "https://yachtsatlas.online")
     assert not site_enviado([ia("Dá uma olhada no site")], None)
+    # o e-mail de suporte tem o domínio do site, mas não é o site: não pode disparar o convite de 10 minutos
+    axos = "https://axosrelatorios.com"
+    assert not site_enviado([ia("Escreva para suporte@axosrelatorios.com.")], axos)
+    assert site_enviado([ia("Escreva para suporte@axosrelatorios.com ou veja axosrelatorios.com")], axos)
     for frase in ["Boa noite", "Boa noite Marcos", "Oi", "Olá, tudo bem?", "Bom dia!", "Boa tarde, Marcos"]:
         assert cumprimenta(frase), frase
     for frase in ["Sou da Marina Prata", "Uns 60 barcos", "Obrigado, quero saber do programa", "Opa, tudo ótimo!",
@@ -508,6 +512,29 @@ def test_o_que_e_o_axos_relatorios_tem_resposta_pronta():
     assert "banco de dados com criptografia" in pronta and "QR Code" in pronta
     assert problemas(pronta, {"produto": "axos_relatorios", "roteiro": roteiro}, ja_perguntou_nome=True,
                      respondendo_assunto=True, gestao_liberada=False) == []
+
+
+def test_respostas_de_certificacao_passam_pelos_guardrails():
+    # Marcos, 25/12/2026: material de certificação, com respostas prontas
+    import re
+    from pathlib import Path
+    from app.agente.guarda import problemas
+    roteiro = (Path(__file__).parents[2] / "docs/roteiros/axos-relatorios.txt").read_text(encoding="utf-8")
+    secao = roteiro.split("CERTIFICAÇÃO, NORMAS E SEGURANÇA")[1].split("OBJEÇÕES")[0]
+    linhas = secao.split("Respostas prontas:")[1].split("Passe para a equipe:")[0].strip().splitlines()
+    respostas = [max(re.findall(r'"([^"]+)"', linha), key=len) for linha in linhas]
+    assert len(respostas) == 11
+    campanha = {"produto": "axos_relatorios", "roteiro": roteiro, "site_url": "https://axosrelatorios.com"}
+    for r in [*respostas, "Isso é com a equipe, pelo suporte@axosrelatorios.com."]:
+        assert problemas(r, campanha, ja_perguntou_nome=True, respondendo_assunto=True, gestao_liberada=False) == [], r
+    assert respostas[0].startswith("Hoje, não.")
+    assert "já está toda pronta para as futuras certificações" not in roteiro
+
+
+def test_pergunta_de_lgpd_sobre_o_produto_nao_e_pedido_de_saida():
+    from app.agente.prompt import bloco_fixo
+    texto = bloco_fixo({"produto": "axos_relatorios", "objetivo": "marcar 15 minutos", "roteiro": "x"})
+    assert "Perguntar como o Axos Relatórios trata a LGPD" in texto and "não pedido de saída" in texto
 
 
 def test_nao_comenta_transferencia_com_o_contato():

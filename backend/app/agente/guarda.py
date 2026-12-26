@@ -34,6 +34,8 @@ _UNIDADE = {"axos_relatorios": re.compile(r"\b(laudos?|relatorios?|ensaios?|insp
 _DESCONTO = re.compile(r"\bdesconto\b|\bgr[aá]tis para sempre\b", re.IGNORECASE)
 _PORCENTAGEM = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 _LINK = re.compile(r"(https?://\S+|www\.\S+|\b[\w-]+\.(com|online|net|org|io|app)(\.br)?\b\S*)", re.IGNORECASE)
+# "suporte@axosrelatorios.com" tem o domínio do site, mas não é o site (25/12/2026).
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F1E6-\U0001F1FF]")
 # LGPD e segurança: a IA nunca pede dado pessoal sensível nem dado de acesso.
 _DADO_SENSIVEL = re.compile(
@@ -337,8 +339,8 @@ def cita_produto(historico: list[dict], produto: str | None) -> bool:
 def site_enviado(historico: list[dict], site_url: str | None) -> bool:
     """Se o site da campanha já foi mandado nesta conversa."""
     dominio = _dominio(site_url)
-    return bool(dominio) and any(m.get("autor") in ("ia", "humano") and dominio in (m.get("texto") or "").lower()
-                                 for m in historico)
+    return bool(dominio) and any(m.get("autor") in ("ia", "humano")
+                                 and dominio in _EMAIL.sub(" ", m.get("texto") or "").lower() for m in historico)
 
 
 def teste_citado(historico: list[dict]) -> bool:
